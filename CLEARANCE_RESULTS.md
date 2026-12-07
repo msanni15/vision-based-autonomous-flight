@@ -81,3 +81,33 @@ The Grounding DINO script uses Transformers and a local download of the model, i
 The MobileNet image-region alert triggered on 3 of 4 blocked clips and 1 of 7 clear clips, matching the color method's totals. Its tracked ground alert caught one of the two calibrated blocked clips. It caught the clip with a pole close to the center and still missed the pole on the right in the other calibrated approach. Its base is a box-bottom estimate. Grounding DINO was scored on pole boxes only.
 
 On this laptop, SSDLite replay processing was about 49–62 ms at the 95th percentile across two runs. Grounding DINO took about 1.26 seconds per image at the median. The times exclude frame capture and radio work. Both are offline experiments, and the 20 Hz flight loop has a 50 ms budget for the entire cycle. Grounding DINO is the strongest candidate here for proposing labels to review on more staff frames. Its unmatched proposals need human review. Keep the blue/red detector as a cheap cue while expanding the labels for a small flight detector.
+
+## DINO-assisted training labels
+
+Sampled 48 frames across 16 staff training flights. Each flight contributed an approach, middle, and exit frame. Sampling avoided the original seed frames and their immediate neighbors. DINO generated 153 proposals with the same prompt and score threshold used in the pretrained comparison. The existing validation flights stayed out of this batch.
+
+| Review outcome | Count |
+| --- | ---: |
+| Frames retained after visual review | 42 |
+| Retained frames with no visible pole | 12 |
+| Frames skipped for interference or unclear boxes | 6 |
+| DINO boxes retained | 91 |
+| DINO boxes dropped on retained frames | 46 |
+| Additional pole boxes drawn manually | 9 |
+| New boxes with an approximate visible base point | 57 |
+
+The expanded COCO file has **53 training images and 128 boxes**, including the original seed. Both the lightweight image detector and MobileNet SSDLite loaders can read it. The new boxes and ground points are approximate and have had one review pass. Staff images, review decisions, generated sheets, and the expanded label file stay local.
+
+```sh
+python dino_label_pass.py propose --model-dir /path/to/grounding-dino-tiny \
+  --trials 2 5 8 9 11 12 15 19 20 22 25 27 31 34 35 37 \
+  --out il_dataset/dino_label_pass
+
+python dino_label_pass.py export --proposals il_dataset/dino_label_pass/proposals.json \
+  --review il_dataset/dino_label_pass/review.json \
+  --output il_dataset/dino_label_pass/reviewed_train.json
+```
+
+To review, use the numbered proposal sheets. In the review JSON, each case key maps to `{"keep": [1, [2, 300, 200]]}` for kept box indices and optional cropped-image base coordinates. Set the case to `null` when it is unclear and use an empty keep list for a verified pole-free frame. Add missing or replacement objects under `add` using COCO `bbox` and optional `base`. The export adds only reviewed frames to the seed file.
+
+The next comparison should train the **same lightweight detector and settings** with the original and expanded training labels. Keep the validation split fixed, compare box and base accuracy, and check whether the forward alert can recover the blocked approaches at a comparable false-alert rate. Longer term, review a fresh set of whole flights before selecting a detector for camera preview.
