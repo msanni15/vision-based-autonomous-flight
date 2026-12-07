@@ -89,30 +89,32 @@ def overlap(a, b):
     return intersection / (w*h + ww*hh - intersection)
 
 
-def recolor(image, boxes):
-    """Change saturated blue/red pixels inside reviewed boxes to green."""
+def recolor(image, boxes, hue=60):
+    """Change the hue of saturated blue/red pixels inside reviewed boxes."""
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     mask = (hue_mask(hsv, "red") | hue_mask(hsv, "blue")) > 0
     inside = np.zeros(mask.shape, dtype=bool)
     for x, y, w, h in boxes:
         inside[y:y+h, x:x+w] = True
-    hsv[:, :, 0][mask & inside] = 60
+    hsv[:, :, 0][mask & inside] = hue
     return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
 
 
-def score_boxes(data, labels):
+def score_boxes(data, labels, detector=None):
     control = json.loads(labels.read_text())
     result = {}
-    for name, colors in (("staff_blue_red", ("blue", "red")),
-                         ("green_shift_blue_red_only", ("blue", "red")),
-                         ("green_shift_green_enabled", ("blue", "red", "green"))):
+    settings = (("staff_blue_red", ("blue", "red")), ("green_shift_blue_red_only", ("blue", "red")),
+                ("green_shift_green_enabled", ("blue", "red", "green")))
+    if detector is not None:
+        settings = (("original", ()), ("green_shift", ()))
+    for name, colors in settings:
         matched = total = extra = 0
         for item in control["images"]:
             source = cv2.imread(str(data / item["file_name"]))
             truth = [a["bbox"] for a in control["annotations"] if a["image_id"] == item["id"]]
             if name.startswith("green_shift"):
                 source = recolor(source, truth)
-            proposals, _ = detect(source, colors)
+            proposals, _ = detect(source, colors) if detector is None else detector(source)
             remaining = truth.copy()
             total += len(truth)
             for p in proposals:
@@ -126,7 +128,7 @@ def score_boxes(data, labels):
     return result
 
 
-def replay(args):
+def replay(args, detector=None):
     cases = json.loads(args.cases.read_text())
     if not cases:
         raise ValueError("Provide at least one reviewed clip")
@@ -151,7 +153,12 @@ def replay(args):
                 continue
             frame = cv2.imread(str(folder / row["image_path"]))
             start = perf_counter()
-            proposals, mask = detect(frame)
+            proposals, mask = detect(frame) if detector is None else detector(frame)
+            if args.box_alert:
+                mask.fill(0)
+                for p in proposals:
+                    x, y, w, h = p["bbox"]
+                    mask[y:y+h, x:x+w] = 1
             hits["image_alert"].append((ts, corridor_check(mask, [1])[0]))
             bases = [p["base"] for p in proposals if p["base"] is not None]
             boxes, _ = ground_boxes(fits, bases) if fits else ([], False)
@@ -182,7 +189,7 @@ def replay(args):
         summary[name] = dict(Counter(f"{row['review']}_{'alert' if row[name] else 'no_alert'}"
                                      for row in eligible))
     p95 = quantiles(timings, n=20)[18] if len(timings) > 1 else timings[0]
-    report = {"boxes": score_boxes(args.data, args.labels), "replay": summary,
+    report = {"boxes": score_boxes(args.data, args.labels, detector), "replay": summary,
               "processing_p95_ms": round(p95, 2), "rows": rows}
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "rows"}, indent=2))
@@ -195,6 +202,16 @@ if __name__ == "__main__":
     parser.add_argument("--calibrations", type=Path, default=Path("il_dataset/floor_calibration"))
     parser.add_argument("--labels", type=Path, default=Path("pole_labels/validation.json"))
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--image-checkpoint", type=Path)
+    parser.add_argument("--box-alert", action="store_true",
+                        help="Use proposal rectangles for the same image-alert test on both methods")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    replay(args)
+    model = None
+    if args.image_checkpoint:
+        import torch
+        from image_pole_detector import load_detector
+
+        torch.set_num_threads(2)
+        model = load_detector(args.image_checkpoint)
+    replay(args, model)
