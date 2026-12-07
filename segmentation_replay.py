@@ -43,17 +43,22 @@ def segment(image, processor, model, size):
     return cv2.resize(classes, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_NEAREST)
 
 
-def run(args):
+def load_segformer(model_dir):
     from transformers import AutoImageProcessor, SegformerForSemanticSegmentation
 
+    torch.set_num_threads(2)
+    processor = AutoImageProcessor.from_pretrained(model_dir, local_files_only=True, use_fast=False)
+    model = SegformerForSemanticSegmentation.from_pretrained(
+        model_dir, local_files_only=True, use_safetensors=True,
+    ).eval()
+    return processor, model
+
+
+def run(args):
     samples = read_samples(args.data, args.worksheets)
     if not samples:
         raise ValueError("No images listed in the worksheets")
-    torch.set_num_threads(2)
-    processor = AutoImageProcessor.from_pretrained(args.model_dir, local_files_only=True, use_fast=False)
-    model = SegformerForSemanticSegmentation.from_pretrained(
-        args.model_dir, local_files_only=True, use_safetensors=True,
-    ).eval()
+    processor, model = load_segformer(args.model_dir)
     ids = model.config.label2id
     groups = {
         "pole": [ids["pole"]],
