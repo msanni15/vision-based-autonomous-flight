@@ -57,3 +57,27 @@ The matching threshold is 0.30 box IoU. The original grayscale detector had thre
 The color detector is stronger on these staff frames. The grayscale model avoids using hue directly, but recoloring changes the grayscale contrast and the proposed score distribution. This comparison uses a small seed dataset and simulated green poles. More labels across different layouts, colors and lighting are needed to compare the approaches under those changes.
 
 The 0.15 threshold is an exploratory replay setting. It recovered six simulated green boxes but gave 11 unmatched proposals on that test, and it triggered on five of the seven forward-acceptable clips in the original footage. The 0.25 setting remains the comparison default.
+
+## Pretrained object detectors
+
+The previous ImageNet run trained a steering classifier. This experiment uses two pretrained object detectors that predict boxes directly. [Torchvision SSDLite](https://docs.pytorch.org/vision/stable/models/ssdlite.html) uses MobileNetV3-Large and COCO detection weights. The COCO labels omit course poles, so this run added a pole class and fine-tuned the detection heads for 150 CPU updates on the 11 labeled training frames, with a frozen backbone and pole recoloring during training. [Grounding DINO Tiny](https://github.com/IDEA-Research/GroundingDINO) takes a text prompt. It used `pole. padded column.` and the published weights with no course training. [Cityscapes](https://www.cityscapes-dataset.com/dataset-overview/) is an additional dataset with street-pole masks. Its outdoor footage differs from the indoor foam-pole course.
+
+```sh
+python pretrained_pole_detector.py --output staff_pole_ssdlite.pt
+python color_pole_replay.py --box-alert --ssd-checkpoint staff_pole_ssdlite.pt \
+  --cases il_dataset/clearance_review/cases.json --out il_dataset/pole_compare/ssdlite
+python grounded_pole_review.py --model-dir /path/to/grounding-dino-tiny \
+  --output il_dataset/pole_compare/grounding_dino/report.json
+```
+
+The Grounding DINO script uses Transformers and a local download of the model, image-processor config, and tokenizer from the [published checkpoint](https://huggingface.co/IDEA-Research/grounding-dino-tiny/tree/main). All inference used the same five original validation frames and their synthetic green variants. Box matching used the previous 0.30 IoU threshold. Both pretrained detectors used a 0.25 score threshold.
+
+| Detector | Original poles matched | Unmatched original proposals | Simulated green poles matched | Unmatched green proposals |
+| --- | ---: | ---: | ---: | ---: |
+| Blue/red color masks | 11/14 | 1 | 0/14 | 0 |
+| COCO-pretrained MobileNet SSDLite, fine-tuned | 7/14 | 7 | 5/14 | 7 |
+| Grounding DINO Tiny, text prompt | 12/14 | 4 | 12/14 | 6 |
+
+The MobileNet image-region alert triggered on 3 of 4 blocked clips and 1 of 7 clear clips, matching the color method's totals. Its tracked ground alert caught one of the two calibrated blocked clips. It caught the clip with a pole close to the center and still missed the pole on the right in the other calibrated approach. Its base is a box-bottom estimate. Grounding DINO was scored on pole boxes only.
+
+On this laptop, SSDLite replay processing was about 49–62 ms at the 95th percentile across two runs. Grounding DINO took about 1.26 seconds per image at the median. The times exclude frame capture and radio work. Both are offline experiments, and the 20 Hz flight loop has a 50 ms budget for the entire cycle. Grounding DINO is the strongest candidate here for proposing labels to review on more staff frames. Its unmatched proposals need human review. Keep the blue/red detector as a cheap cue while expanding the labels for a small flight detector.
