@@ -203,7 +203,9 @@ if __name__ == "__main__":
     parser.add_argument("--calibrations", type=Path, default=Path("il_dataset/floor_calibration"))
     parser.add_argument("--labels", type=Path, default=Path("pole_labels/validation.json"))
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--image-checkpoint", type=Path)
+    checkpoint = parser.add_mutually_exclusive_group()
+    checkpoint.add_argument("--image-checkpoint", type=Path)
+    checkpoint.add_argument("--ssd-checkpoint", type=Path)
     parser.add_argument("--score-threshold", type=float, default=.25,
                         help="Minimum learned-detector confidence")
     parser.add_argument("--box-alert", action="store_true",
@@ -213,10 +215,13 @@ if __name__ == "__main__":
         parser.error("--score-threshold must be between zero and one")
     args.out.mkdir(parents=True, exist_ok=True)
     model = None
-    if args.image_checkpoint:
+    if args.image_checkpoint or args.ssd_checkpoint:
         import torch
-        from image_pole_detector import load_detector
 
         torch.set_num_threads(2)
-        model = load_detector(args.image_checkpoint, args.score_threshold)
+        if args.ssd_checkpoint:
+            from pretrained_pole_detector import load_detector
+        else:
+            from image_pole_detector import load_detector
+        model = load_detector(args.ssd_checkpoint or args.image_checkpoint, args.score_threshold)
     replay(args, model)
