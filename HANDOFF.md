@@ -47,3 +47,5 @@ See [CNN_REVIEW.md](CNN_REVIEW.md) for the partner's backbone, augmentation, and
 The optional [segmentation replay tool](segmentation_replay.py) runs a local ADE20K SegFormer checkpoint on worksheet frames and writes local overlay images. It requires Transformers in the evaluation environment and the model files from NVIDIA's public checkpoint. The vision loop stays on the laptop and sends commands to the Crazyflie over the radio.
 
 Use [corridor_replay.py](corridor_replay.py) with the same local SegFormer files to test a lower-center forward-path alert against the worksheet. It reads the preceding second of recorded frames and reports matches at each reviewed frame. Run it offline with `--model-dir` and `--out`; it does not issue movement commands.
+
+Use [floor_calibration.py](floor_calibration.py) to estimate a provisional ground plane from recorded tape corners and forward telemetry. Trial 05 frames 175–210 provide a near-head-on example. The overlay uses a camera-specific estimate and an illustrative corridor width. The live controller still uses the existing policy and marker landing rule.
