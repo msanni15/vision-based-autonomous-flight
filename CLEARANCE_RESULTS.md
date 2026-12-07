@@ -31,3 +31,29 @@ A match required at least 30% box overlap by intersection over union, with one p
 Processing took about 2 ms at the 95th percentile on CPU, excluding playback file reads and live capture or radio. The color-based image alert caught 3/4 blocked cases and triggered on 1/7 clear cases across all reviewed clips, matching the old region's counts. On the two calibrated blocked clips, the color bases and short tracks gave no confirmed ground alert. The color mask found both poles in the key miss but their bases were unavailable by the reviewed frame. The glitch clip produced seven proposals and no confirmed image alert.
 
 Use color as a candidate cue. The green stress test and clearance results leave a need for a detector that learns pole shape and identifies the base across colors.
+
+## Color versus a learned image detector
+
+The grayscale CNN learned pole boxes and optional visible-base points from 11 staff training frames (28 boxes) for 400 CPU steps. The second run used the same training budget and added synthetic appearance variation by recoloring labeled poles before grayscale conversion. Both used the original five box-labeled validation frames and the same 14 clearance clips as the color method. The region alert uses filled proposal rectangles for both methods in this comparison.
+
+```sh
+python image_pole_detector.py --output staff_pole_detector.pt
+python image_pole_detector.py --recolor-aug --output staff_pole_detector_augmented.pt
+python color_pole_replay.py --box-alert --cases il_dataset/clearance_review/cases.json \
+  --out il_dataset/pole_compare/color
+python color_pole_replay.py --box-alert --image-checkpoint staff_pole_detector.pt \
+  --cases il_dataset/clearance_review/cases.json --out il_dataset/pole_compare/image
+```
+
+| Method | Original boxes matched | Simulated green boxes matched | Blocked clips with an image alert | Clear clips with an image alert | CPU p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Blue/red masks | 11/14 | 0/14 | 3/4 | 1/7 | 2.05 ms |
+| Grayscale CNN, threshold 0.25 | 6/14 | 0/14 | 0/4 | 0/7 | 4.24 ms |
+| Grayscale CNN, threshold 0.15 | 9/14 | 6/14 | 1/4 | 5/7 | 4.30 ms |
+| Grayscale CNN with recoloring, threshold 0.25 | 0/14 | 0/14 | 0/4 | 0/7 | 4.41 ms |
+
+The matching threshold is 0.30 box IoU. The original grayscale detector had three unmatched proposals on the original frames, compared with one for color. No method gave a confirmed calibrated ground alert on either of the two comparable blocked clips. Replay processing timing excludes camera and radio.
+
+The color detector is stronger on these staff frames. The grayscale model avoids using hue directly, but recoloring changes the grayscale contrast and the proposed score distribution. This comparison uses a small seed dataset and simulated green poles. More labels across different layouts, colors and lighting are needed to compare the approaches under those changes.
+
+The 0.15 threshold is an exploratory replay setting. It recovered six simulated green boxes but gave 11 unmatched proposals on that test, and it triggered on five of the seven forward-acceptable clips in the original footage. The 0.25 setting remains the comparison default.

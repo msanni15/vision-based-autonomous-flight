@@ -190,6 +190,7 @@ def replay(args, detector=None):
                                      for row in eligible))
     p95 = quantiles(timings, n=20)[18] if len(timings) > 1 else timings[0]
     report = {"boxes": score_boxes(args.data, args.labels, detector), "replay": summary,
+              "score_threshold": args.score_threshold if detector is not None else None,
               "processing_p95_ms": round(p95, 2), "rows": rows}
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "rows"}, indent=2))
@@ -203,9 +204,13 @@ if __name__ == "__main__":
     parser.add_argument("--labels", type=Path, default=Path("pole_labels/validation.json"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--image-checkpoint", type=Path)
+    parser.add_argument("--score-threshold", type=float, default=.25,
+                        help="Minimum learned-detector confidence")
     parser.add_argument("--box-alert", action="store_true",
                         help="Use proposal rectangles for the same image-alert test on both methods")
     args = parser.parse_args()
+    if not 0 < args.score_threshold < 1:
+        parser.error("--score-threshold must be between zero and one")
     args.out.mkdir(parents=True, exist_ok=True)
     model = None
     if args.image_checkpoint:
@@ -213,5 +218,5 @@ if __name__ == "__main__":
         from image_pole_detector import load_detector
 
         torch.set_num_threads(2)
-        model = load_detector(args.image_checkpoint)
+        model = load_detector(args.image_checkpoint, args.score_threshold)
     replay(args, model)
