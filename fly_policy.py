@@ -13,7 +13,7 @@ import torch
 
 from dataloader import preprocess_frame
 from landing_marker import GOAL_CROP_TOP, LandingMarker, find_goal_box
-from train_policy import CameraPolicy
+from train_policy import restore_policy
 
 
 RAW_SHAPE = (480, 640, 3)
@@ -78,9 +78,7 @@ class Policy:
         saved = torch.load(path, map_location="cpu", weights_only=True)
         self.stats = saved["stats"]
         self.offsets = saved.get("frame_offsets", (0,))
-        self.model = CameraPolicy(len(self.stats["action_set"]), num_frames=len(self.offsets))
-        self.model.load_state_dict(saved["model"])
-        self.model.eval()
+        self.model = restore_policy(saved)
         self.actions = [tuple(action) for action in self.stats["action_set"]]
 
     @torch.inference_mode()
