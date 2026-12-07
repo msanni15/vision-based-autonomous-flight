@@ -1,0 +1,48 @@
+{
+  "images": [
+    {"id": 2000056, "file_name": "trial_02/images/frame_000056.jpg", "width": 640, "height": 370},
+    {"id": 2000158, "file_name": "trial_02/images/frame_000158.jpg", "width": 640, "height": 370},
+    {"id": 5000143, "file_name": "trial_05/images/frame_000143.jpg", "width": 640, "height": 370},
+    {"id": 12000042, "file_name": "trial_12/images/frame_000042.jpg", "width": 640, "height": 370},
+    {"id": 12000177, "file_name": "trial_12/images/frame_000177.jpg", "width": 640, "height": 370},
+    {"id": 20000130, "file_name": "trial_20/images/frame_000130.jpg", "width": 640, "height": 370},
+    {"id": 20000234, "file_name": "trial_20/images/frame_000234.jpg", "width": 640, "height": 370},
+    {"id": 22000223, "file_name": "trial_22/images/frame_000223.jpg", "width": 640, "height": 370},
+    {"id": 34000121, "file_name": "trial_34/images/frame_000121.jpg", "width": 640, "height": 370},
+    {"id": 34000243, "file_name": "trial_34/images/frame_000243.jpg", "width": 640, "height": 370},
+    {"id": 34000330, "file_name": "trial_34/images/frame_000330.jpg", "width": 640, "height": 370}
+  ],
+  "annotations": [
+    {"id": 1, "image_id": 2000056, "category_id": 1, "bbox": [0, 0, 132, 370], "area": 48840, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 2, "image_id": 2000056, "category_id": 1, "bbox": [186, 54, 47, 215], "area": 10105, "iscrowd": 0, "keypoints": [202, 267, 2], "num_keypoints": 1},
+    {"id": 3, "image_id": 2000056, "category_id": 1, "bbox": [345, 0, 38, 300], "area": 11400, "iscrowd": 0, "keypoints": [362, 298, 2], "num_keypoints": 1},
+    {"id": 4, "image_id": 2000056, "category_id": 1, "bbox": [404, 70, 38, 180], "area": 6840, "iscrowd": 0, "keypoints": [427, 246, 2], "num_keypoints": 1},
+    {"id": 5, "image_id": 2000158, "category_id": 1, "bbox": [350, 0, 78, 370], "area": 28860, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 6, "image_id": 5000143, "category_id": 1, "bbox": [0, 0, 111, 335], "area": 37185, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 7, "image_id": 5000143, "category_id": 1, "bbox": [425, 0, 65, 325], "area": 21125, "iscrowd": 0, "keypoints": [468, 322, 2], "num_keypoints": 1},
+    {"id": 8, "image_id": 12000042, "category_id": 1, "bbox": [0, 0, 143, 370], "area": 52910, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 9, "image_id": 12000042, "category_id": 1, "bbox": [137, 58, 57, 160], "area": 9120, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 10, "image_id": 12000042, "category_id": 1, "bbox": [264, 0, 46, 341], "area": 15686, "iscrowd": 0, "keypoints": [283, 340, 2], "num_keypoints": 1},
+    {"id": 11, "image_id": 12000042, "category_id": 1, "bbox": [328, 39, 26, 222], "area": 5772, "iscrowd": 0, "keypoints": [342, 260, 2], "num_keypoints": 1},
+    {"id": 12, "image_id": 12000042, "category_id": 1, "bbox": [398, 62, 35, 186], "area": 6510, "iscrowd": 0, "keypoints": [418, 247, 2], "num_keypoints": 1},
+    {"id": 13, "image_id": 12000177, "category_id": 1, "bbox": [174, 0, 87, 370], "area": 32190, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 14, "image_id": 12000177, "category_id": 1, "bbox": [431, 0, 55, 354], "area": 19470, "iscrowd": 0, "keypoints": [464, 353, 2], "num_keypoints": 1},
+    {"id": 15, "image_id": 20000130, "category_id": 1, "bbox": [323, 0, 45, 328], "area": 14760, "iscrowd": 0, "keypoints": [350, 327, 2], "num_keypoints": 1},
+    {"id": 16, "image_id": 20000130, "category_id": 1, "bbox": [381, 0, 44, 272], "area": 11968, "iscrowd": 0, "keypoints": [403, 271, 2], "num_keypoints": 1},
+    {"id": 17, "image_id": 20000130, "category_id": 1, "bbox": [486, 0, 154, 370], "area": 56980, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 18, "image_id": 20000234, "category_id": 1, "bbox": [0, 0, 62, 270], "area": 16740, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 19, "image_id": 20000234, "category_id": 1, "bbox": [266, 0, 63, 354], "area": 22302, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 20, "image_id": 20000234, "category_id": 1, "bbox": [343, 0, 38, 286], "area": 10868, "iscrowd": 0, "keypoints": [367, 285, 2], "num_keypoints": 1},
+    {"id": 21, "image_id": 22000223, "category_id": 1, "bbox": [141, 0, 82, 369], "area": 30258, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 22, "image_id": 22000223, "category_id": 1, "bbox": [327, 0, 70, 370], "area": 25900, "iscrowd": 0, "keypoints": [0, 0, 0], "num_keypoints": 0},
+    {"id": 23, "image_id": 34000121, "category_id": 1, "bbox": [248, 0, 42, 222], "area": 9324, "iscrowd": 0, "keypoints": [263, 221, 2], "num_keypoints": 1},
+    {"id": 24, "image_id": 34000121, "category_id": 1, "bbox": [293, 0, 51, 318], "area": 16218, "iscrowd": 0, "keypoints": [325, 317, 2], "num_keypoints": 1},
+    {"id": 25, "image_id": 34000121, "category_id": 1, "bbox": [413, 11, 24, 186], "area": 4464, "iscrowd": 0, "keypoints": [427, 196, 2], "num_keypoints": 1},
+    {"id": 26, "image_id": 34000121, "category_id": 1, "bbox": [436, 0, 43, 254], "area": 10922, "iscrowd": 0, "keypoints": [456, 253, 2], "num_keypoints": 1},
+    {"id": 27, "image_id": 34000243, "category_id": 1, "bbox": [0, 0, 93, 356], "area": 33108, "iscrowd": 0, "keypoints": [64, 355, 2], "num_keypoints": 1},
+    {"id": 28, "image_id": 34000243, "category_id": 1, "bbox": [451, 0, 50, 293], "area": 14650, "iscrowd": 0, "keypoints": [480, 292, 2], "num_keypoints": 1}
+  ],
+  "categories": [
+    {"id": 1, "name": "course_pole", "supercategory": "obstacle", "keypoints": ["ground_contact"], "skeleton": []}
+  ]
+}
