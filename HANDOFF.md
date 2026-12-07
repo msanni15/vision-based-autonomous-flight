@@ -2,11 +2,13 @@
 
 ## Where we are
 
-The goal is to fly the Crazyflie through the indoor pole course using its forward camera to steer, then stop at the finish. A pass on either side counts when that route has enough clearance. The main milestone is collision-free progress through the course and a controlled stop.
+The goal is to fly the Crazyflie through the indoor pole course using its forward camera to steer, then land at the white tape square. Either side is acceptable when there is enough room to pass. The vision code runs on the laptop, which sends movement commands over the radio.
 
 We have a working offline training and replay pipeline. The baseline is a small three-layer CNN trained by behavior cloning on 30 staff flights, with eight more reserved for validation. It takes one 72 × 128 RGB frame and predicts one of six commands. It uses weighted cross-entropy and the course loader's preprocessing and augmentation. We plan to collect our own demos later.
 
-The baseline matches the pilot's exact command on **56.2%** of validation frames. In 14 reviewed pole approaches, the first lateral prediction matched the pilot eight times, went opposite once, and gave no lateral command five times. Those results measure agreement with the pilot. The new worksheets are meant to measure whether the proposed command was acceptable given the scene. The larger input, extra sampling near turns, frame history, auxiliary direction loss, and direction-first decoding are documented in [TRAINING.md](TRAINING.md). Keep the original checkpoint as the comparison. The white-marker landing rule now has an offline replay and a live preview. Powered flight and live landing still need testing. Startup scanning remains a separate design task.
+The original CNN matches the pilot's exact command on **56.2%** of validation frames. On the filled eight-row action worksheet, the larger CNN made five explicitly acceptable choices and the ImageNet MobileNet made one. Both went straight on the same approach where forward was marked blocked, trial 13 frame 154. The pole base is clipped in that frame, so earlier frames matter when estimating clearance. The worksheet measures whether a particular command had room. [Training and worksheet results](TRAINING.md#imagenet-transfer-learning) · [Clearance replay](CLEARANCE_RESULTS.md)
+
+The current work is an offline comparison of pole detectors. Blue/red masks matched **11 of 14** labeled poles, and Grounding DINO Tiny matched **12 of 14** on both original frames and simulated green variants. DINO took about **1.26 seconds per image** at the median on this laptop. We used it to propose boxes for review. The steering and marker code supports camera preview, and powered flight and landing still need live verification. [Detector comparison](CLEARANCE_RESULTS.md#pretrained-object-detectors)
 
 ## Get the baseline running
 
@@ -23,11 +25,32 @@ This replay command gives the existing pilot-agreement metrics and uses the olde
 
 ## Pick up here
 
-1. **Finish the [eight-row replay worksheet](staff_action_replay_worksheet.csv).** The trial, image path, time, and pilot command are already filled in. Open each image locally and look at neighboring frames. Add commands to `acceptable` or `blocked` only when you can judge the clearance. Commands omitted from both columns stay unknown. The [practice worksheet](staff_action_label_worksheet.csv) has initial labels and notes from training flights. Keep those examples separate from replay results.
-2. **Use the six existing command names.** They are `forward`, `forward_left`, `forward_right`, `left`, `right`, and `hover`. Left and right are sideways slides. Separate multiple entries with `|`. For example, `acceptable=forward_left|forward_right` and `blocked=forward` describes a pole ahead with room on both sides. If only forward is clearly blocked, fill that cell and leave `acceptable` blank. Use `notes` for unclear gaps, camera interference, or a finish cue such as `land here`.
-3. **Score the worksheet offline.** Add `--action-review staff_action_replay_worksheet.csv` to the replay command above. The evaluator matches by trial and image and reports acceptable, blocked, and unknown predictions, including how often the model chooses forward when forward is labeled blocked. Use these eight rows to debug the rubric and a fresh whole-flight holdout for a performance claim. The [ImageNet section in TRAINING.md](TRAINING.md#imagenet-transfer-learning) shows how to train and compare the MobileNet candidate.
+1. **Get the reviewed DINO labels.** The labeling pass sampled 48 frames from 16 training flights. Review kept 42 frames, including 12 without visible poles. The merged file `il_dataset/dino_label_pass/reviewed_train.json` has **53 images and 128 boxes** including the original seed, plus 57 new approximate pole-base marks. The merged file, review sheets, and staff images are local. For a fresh checkout, follow the proposal, review, and export instructions. [DINO labeling workflow](CLEARANCE_RESULTS.md#dino-assisted-training-labels)
+2. **Train the same lightweight detector on the seed and expanded sets.** Training with the expanded labels is pending. Keep the settings fixed for the first comparison.
 
-The next diagnosis depends on those replay results. Frequent forward predictions on blocked approaches point to obstacle detection and recovery examples. Steering into a labeled blocked gap points to route choice. For finish behavior, use annotated finish cues to check a separate controller rule. The staff logs stop before descent. The course starter suggests measuring progress with the onboard forward-position estimate, so verify the threshold on the actual course before using it to land.
+   ```sh
+   python image_pole_detector.py --labels pole_labels/train.json --steps 400 \
+     --output staff_pole_detector_seed.pt
+   python image_pole_detector.py --labels il_dataset/dino_label_pass/reviewed_train.json --steps 400 \
+     --output staff_pole_detector_dino.pt
+   ```
+
+3. **Compare the two checkpoints offline.** Run the same replay for both. Compare box matches and unmatched proposals on the five held-out frames, including their simulated green variants. Inspect base placement in the overlays. Count blocked approaches caught, alerts on clear approaches, and the 95th-percentile processing time. The local clearance manifest includes some training clips, so use its alert counts for diagnosis and reserve fresh whole flights for a performance estimate. If you lack the manifest, create a JSON list of reviewed clips with integer `trial` and `frame` fields and `review` set to `blocked`, `clear`, or `unknown`. Use the same list for both checkpoints. [Replay setup and existing results](CLEARANCE_RESULTS.md)
+
+   ```sh
+   for variant in seed dino; do
+     python color_pole_replay.py --box-alert --score-threshold 0.25 \
+       --image-checkpoint "staff_pole_detector_${variant}.pt" \
+       --cases il_dataset/clearance_review/cases.json \
+       --out "il_dataset/pole_compare/${variant}"
+   done
+   ```
+
+4. **Move the stronger detector into camera preview once it improves clearance decisions.** Check whether it catches the missed trial 13 approach without raising more alerts on clear clips. Use the receiver to check that the full loop, including capture and command handling, fits the 50 ms budget before testing powered flight.
+
+## Action worksheet reference
+
+The [filled replay worksheet](staff_action_replay_worksheet.csv) covers eight frames from validation flights. Add `--action-review staff_action_replay_worksheet.csv` to the baseline replay command to score predictions as acceptable, blocked, or unknown. The six commands are `forward`, `forward_left`, `forward_right`, `left`, `right`, and `hover`. `left` and `right` are sideways slides. Use `|` between commands in one cell. For example, mark `forward_left|forward_right` acceptable and `forward` blocked when both sides are open. Leave unclear commands out of both cells and put finish cues such as `land here` in `notes`. The [practice worksheet](staff_action_label_worksheet.csv) uses training flights.
 
 ## White square and landing
 
@@ -42,12 +65,4 @@ The first command replays recorded frames and reports the first confirmation. Th
 
 Offline, the detector confirmed the taped square in 33 of 38 staff recordings. Several confirmations occurred well before the pilot stopped. It gave no candidate on the interference frame flagged in [the replay worksheet](staff_action_replay_worksheet.csv). These checks use the original recorded camera and turf. The marker behavior, live latency, and touchdown position still need verification with our equipment.
 
-See [CNN_REVIEW.md](CNN_REVIEW.md) for the partner's backbone, augmentation, and hardware review.
-
-The optional [segmentation replay tool](segmentation_replay.py) runs a local ADE20K SegFormer checkpoint on worksheet frames and writes local overlay images. It requires Transformers in the evaluation environment and the model files from NVIDIA's public checkpoint. The vision loop stays on the laptop and sends commands to the Crazyflie over the radio.
-
-Use [corridor_replay.py](corridor_replay.py) with the same local SegFormer files to test a lower-center forward-path alert against the worksheet. It reads the preceding second of recorded frames and reports matches at each reviewed frame. Run it offline with `--model-dir` and `--out`; it does not issue movement commands.
-
-Use [floor_calibration.py](floor_calibration.py) to estimate a provisional ground plane from recorded tape corners and forward telemetry. Trial 05 frames 175–210 provide a near-head-on example. The overlay uses a camera-specific estimate and an illustrative corridor width. The live controller still uses the existing policy and marker landing rule.
-
-The offline `clearance_replay.py` comparison reads a JSON list of reviewed frames and local calibration reports. Each case has a trial, numeric frame, review (blocked, clear, or unknown), and a complete flag indicating whether the manual review accounts for relevant pole bases. Include optional cropped-image `bases` points, relative `tracks` paths for prior observations, and notes. Pass `--cases`, `--model-dir` and `--out` to generate the fixed, manual and detected comparisons plus local overlays.
+The ground-plane estimate comes from tape corners and telemetry in staff footage. Recheck it with our camera and course before using projected pole positions to steer. For the earlier geometric comparison, `clearance_replay.py` also needs a `complete` flag on each case to indicate whether the review accounts for all relevant bases. Optional `bases` points use cropped image coordinates, and `tracks` lists relative paths to earlier observations. [Clearance notes](CLEARANCE_RESULTS.md) · [Partner CNN and hardware review](CNN_REVIEW.md)
