@@ -15,6 +15,22 @@ _TAPE_GAP_KERNEL = np.ones((5, 5), dtype=np.uint8)
 
 def find_goal_box(frame):
     """Return the goal's normalized (x, y, width, height) in a cropped BGR frame."""
+    shape = _find_goal_shape(frame)
+    return shape[0] if shape is not None else None
+
+
+def find_goal_outline(frame):
+    """Return four tape corners in the cropped image's pixel coordinates."""
+    shape = _find_goal_shape(frame)
+    if shape is None:
+        return None
+    _, polygon, mask_shape = shape
+    h, w = frame.shape[:2]
+    mask_h, mask_w = mask_shape
+    return polygon.reshape(4, 2).astype(float) * (w / mask_w, h / mask_h)
+
+
+def _find_goal_shape(frame):
     height, width = frame.shape[:2]
     small = cv2.resize(frame, (320, round(320 * height / width)),
                        interpolation=cv2.INTER_AREA)
@@ -28,7 +44,7 @@ def find_goal_box(frame):
         return None
 
     turf = cv2.inRange(hsv, (20, 35, 20), (100, 255, 255))
-    best_box = None
+    best_shape = None
     best_area = 0.0
     for contour, node in zip(contours, hierarchy[0]):
         # A hole in the white mask represents the inside of a closed tape outline.
@@ -52,9 +68,9 @@ def find_goal_box(frame):
         cv2.drawContours(enclosed, [contour], 0, 255, -1)
         if cv2.countNonZero(cv2.bitwise_and(enclosed, turf)) < 0.45 * cv2.countNonZero(enclosed):
             continue
-        best_box = (x / w, y / h, bw / w, bh / h)
+        best_shape = ((x / w, y / h, bw / w, bh / h), outline, (h, w))
         best_area = area
-    return best_box
+    return best_shape
 
 
 def _overlap(box, other):
