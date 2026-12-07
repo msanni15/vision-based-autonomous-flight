@@ -45,3 +45,5 @@ Offline, the detector confirmed the taped square in 33 of 38 staff recordings. S
 See [CNN_REVIEW.md](CNN_REVIEW.md) for the partner's backbone, augmentation, and hardware review.
 
 The optional [segmentation replay tool](segmentation_replay.py) runs a local ADE20K SegFormer checkpoint on worksheet frames and writes local overlay images. It requires Transformers in the evaluation environment and the model files from NVIDIA's public checkpoint. The vision loop stays on the laptop and sends commands to the Crazyflie over the radio.
+
+Use [corridor_replay.py](corridor_replay.py) with the same local SegFormer files to test a lower-center forward-path alert against the worksheet. It reads the preceding second of recorded frames and reports matches at each reviewed frame. Run it offline with `--model-dir` and `--out`; it does not issue movement commands.
