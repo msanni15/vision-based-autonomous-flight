@@ -74,7 +74,7 @@ def main(args):
     train_trials, val_trials = sorted(shuffled[8:]), sorted(shuffled[:8])
     train_loader, val_loader = create_dataloaders(
         args.data, train_trials=train_trials, val_trials=val_trials,
-        batch_size=args.batch_size, image_size=IMAGE_SIZE, num_workers=args.workers,
+        batch_size=args.batch_size, image_size=tuple(args.image_size), num_workers=args.workers,
         normalize_states=False,
     )
     stats = train_loader.dataset.get_stats()
@@ -90,7 +90,8 @@ def main(args):
         for a in stats["action_set"]
     ])
     weights = effective_counts.clamp_min(1).rsqrt()
-    criterion = nn.CrossEntropyLoss(weight=(weights / weights.mean()).to(device))
+    class_weights = (weights / weights.mean()).to(device) if args.loss == "weighted" else None
+    criterion = nn.CrossEntropyLoss(weight=class_weights)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     best = -1.0
     print(json.dumps({"train_trials": train_trials, "val_trials": val_trials,
@@ -107,7 +108,7 @@ def main(args):
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             optimizer.step()
-            batch_weight = float(criterion.weight[labels].sum())
+            batch_weight = float(class_weights[labels].sum()) if class_weights is not None else labels.numel()
             total_loss += float(loss.detach()) * batch_weight
             total_weight += batch_weight
 
@@ -120,7 +121,7 @@ def main(args):
             torch.save({
                 "model": model.state_dict(), "stats": stats, "metrics": metrics,
                 "train_trials": train_trials, "val_trials": val_trials,
-                "seed": args.seed,
+                "seed": args.seed, "loss": args.loss,
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -135,8 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--image-size", nargs=2, type=int, default=IMAGE_SIZE, metavar=("HEIGHT", "WIDTH"))
+    parser.add_argument("--loss", choices=("weighted", "plain"), default="weighted")
     args = parser.parse_args()
-    if min(args.epochs, args.batch_size, args.threads) < 1 or args.workers < 0:
+    if min(args.epochs, args.batch_size, args.threads, *args.image_size) < 1 or args.workers < 0:
         parser.error("epochs, batch size and threads must be positive, and workers nonnegative")
     if args.output.suffix != ".pt":
         parser.error("output must have a .pt extension")
