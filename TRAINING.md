@@ -128,3 +128,12 @@ The median gap immediately before a logged onset was 55 ms. Six of the 45 gaps e
 Epoch 5 selected the three-frame checkpoint. Pure-right recall rose from 18.1% to 31.9% and pure-left recall rose from 28.3% to 46.1%. The extra pole-ahead matches came with more opposite first choices and more lateral predictions in steady-forward windows. Keep the one-frame checkpoint as the offline baseline.
 
 Reloaded checkpoint replay reproduced the saved confusion matrix, and the stacked preprocessing matched independent raw-frame preprocessing on 54 examples, including trial starts. These results use the same validation split for selection and replay, with one seed per configuration.
+
+## Steering-direction loss
+
+```sh
+python train_policy.py --direction-loss-weight 0.25 --output staff_policy_direction.pt
+python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt staff_policy_direction.pt
+```
+
+The six command logits feed both the original weighted command cross-entropy and an auxiliary left, no lateral motion, or right cross-entropy. The auxiliary loss sums the model probabilities of commands sharing the sign of lateral velocity and is unweighted. The exact-command loss retains the baseline class weights. The run uses a coefficient of 0.25 for the auxiliary term, chosen before training. There are no extra model parameters, and inference still takes the highest-scoring of the six commands. The single-frame input, resolution, seed, trials, augmentation, and five-epoch budget follow the baseline.

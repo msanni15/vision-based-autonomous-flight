@@ -139,6 +139,7 @@ def replay(path, data_dir, reviewed_scenes):
         "image_size": stats["image_size"],
         "frame_offsets": frame_offsets,
         "loss": checkpoint.get("loss", "weighted"),
+        "direction_loss_weight": checkpoint.get("direction_loss_weight", 0.0),
         "accuracy": float(confusion.diag().sum() / support.sum()),
         "balanced_accuracy": float((confusion.diag()[observed] / support[observed]).mean()),
         "actions": actions,

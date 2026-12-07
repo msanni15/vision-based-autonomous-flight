@@ -33,6 +33,24 @@ class CameraPolicy(nn.Sequential):
         )
 
 
+class SteeringDirectionLoss(nn.Module):
+    """Cross-entropy on the probability assigned to each lateral direction."""
+
+    def __init__(self, action_set):
+        super().__init__()
+        # Positive vy is left, zero is no lateral motion, negative is right.
+        directions = 1 - torch.tensor([action[1] for action in action_set]).sign().long()
+        groups = directions.unsqueeze(0) == torch.arange(3).unsqueeze(1)
+        if not groups.any(dim=1).all():
+            raise ValueError("Direction loss requires left, no lateral motion, and right commands")
+        self.register_buffer("directions", directions)
+        self.register_buffer("groups", groups)
+
+    def forward(self, logits, labels):
+        grouped_logits = logits.unsqueeze(1).masked_fill(~self.groups, -torch.inf).logsumexp(dim=2)
+        return nn.functional.cross_entropy(grouped_logits, self.directions[labels])
+
+
 def steering_onsets(lateral):
     """Yield the start of each continuous run in a lateral direction."""
     for index, command in enumerate(lateral):
@@ -129,30 +147,50 @@ def main(args):
     weights = effective_counts.clamp_min(1).rsqrt()
     class_weights = (weights / weights.mean()).to(device) if args.loss == "weighted" else None
     criterion = nn.CrossEntropyLoss(weight=class_weights)
+    direction_criterion = (
+        SteeringDirectionLoss(stats["action_set"]).to(device)
+        if args.direction_loss_weight else None
+    )
     train_loader = with_frame_history(train_loader, frame_offsets)
     val_loader = with_frame_history(val_loader, frame_offsets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     best = -1.0
     print(json.dumps({"train_trials": train_trials, "val_trials": val_trials,
-                      "action_set": stats["action_set"], "frame_offsets": frame_offsets}), flush=True)
+                      "action_set": stats["action_set"], "frame_offsets": frame_offsets,
+                      "direction_loss_weight": args.direction_loss_weight}), flush=True)
 
     for epoch in range(1, args.epochs + 1):
         model.train()
-        total_loss = 0.0
+        total_action_loss = 0.0
         total_weight = 0.0
+        total_direction_loss = 0.0
+        total_samples = 0
         for batch in train_loader:
             labels = batch["action_class"].to(device)
             logits = model(batch["observation"].to(device))
-            loss = criterion(logits, labels)
+            action_loss = criterion(logits, labels)
+            loss = action_loss
+            if direction_criterion is not None:
+                direction_loss = direction_criterion(logits, labels)
+                loss = action_loss + args.direction_loss_weight * direction_loss
+                total_direction_loss += float(direction_loss.detach()) * labels.numel()
+                total_samples += labels.numel()
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             optimizer.step()
             batch_weight = float(class_weights[labels].sum()) if class_weights is not None else labels.numel()
-            total_loss += float(loss.detach()) * batch_weight
+            total_action_loss += float(action_loss.detach()) * batch_weight
             total_weight += batch_weight
 
         metrics = evaluate(model, val_loader, device, num_actions)
-        metrics.update(epoch=epoch, train_loss=total_loss / total_weight)
+        mean_action_loss = total_action_loss / total_weight
+        metrics.update(epoch=epoch, train_loss=mean_action_loss)
+        if direction_criterion is not None:
+            mean_direction_loss = total_direction_loss / total_samples
+            metrics.update(
+                train_action_loss=mean_action_loss, train_direction_loss=mean_direction_loss,
+                train_loss=mean_action_loss + args.direction_loss_weight * mean_direction_loss,
+            )
         print(json.dumps(metrics), flush=True)
         if metrics["balanced_accuracy"] > best:
             best = metrics["balanced_accuracy"]
@@ -162,6 +200,7 @@ def main(args):
                 "train_trials": train_trials, "val_trials": val_trials,
                 "seed": args.seed, "loss": args.loss, "onset_weight": args.onset_weight,
                 "frame_offsets": frame_offsets,
+                "direction_loss_weight": args.direction_loss_weight,
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -181,7 +220,11 @@ if __name__ == "__main__":
     parser.add_argument("--onset-weight", type=float, default=1.0)
     parser.add_argument("--frame-history", action="store_true",
                         help="Stack the current frame and frames two and four samples earlier")
+    parser.add_argument("--direction-loss-weight", type=float, default=0.0,
+                        help="Weight of the optional left/no lateral motion/right loss")
     args = parser.parse_args()
+    if not np.isfinite(args.direction_loss_weight) or args.direction_loss_weight < 0:
+        parser.error("direction loss weight must be finite and nonnegative")
     if not np.isfinite(args.onset_weight) or args.onset_weight < 1:
         parser.error("onset weight must be finite and at least 1")
     if min(args.epochs, args.batch_size, args.threads, *args.image_size) < 1 or args.workers < 0:
