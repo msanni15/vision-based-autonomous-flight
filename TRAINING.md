@@ -28,3 +28,21 @@ Five CPU epochs with seed 0. The selected checkpoint was epoch 5, with 56.2% acc
 The largest steering error was predicting forward on 203 of 342 pure-right frames. For the next staff-only experiment, compare image resolution and pretrained features on the same split, and review what the camera sees at the onset of missed evasive commands. These offline results do not establish flight readiness.
 
 Reloading the selected checkpoint reproduced the validation metrics. Flight-time preprocessing matched the validation tensors on 113 reconstructed raw frames. Offline preprocessing and CPU inference took 0.80 ms median and 0.93 ms at the 95th percentile, excluding camera capture and radio communication.
+
+## Resolution and loss comparison
+
+All models used the same three-layer CNN, five CPU epochs, seed 0, augmentation, and 30 training and eight validation trials. Each checkpoint was selected by validation balanced accuracy. The weighted resolution comparison selected 72 × 128 for the plain cross-entropy run.
+
+```sh
+python train_policy.py --image-size 144 256 --output staff_policy_144_weighted.pt
+python train_policy.py --image-size 72 128 --loss plain --output staff_policy_72_plain.pt
+python evaluate_avoidance.py staff_policy.pt staff_policy_144_weighted.pt staff_policy_72_plain.pt
+```
+
+| Resolution | Loss | Epoch | Accuracy | Mean class recall | Same-side prediction at onset | Straight at onset | Opposite side at onset |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 72 × 128 | Weighted | 5 | 56.2% | 33.9% | 21/45 | 115/214 | 17/214 |
+| 144 × 256 | Weighted | 4 | 56.5% | 32.1% | 20/45 | 120/214 | 18/214 |
+| 72 × 128 | Plain | 5 | 65.5% | 27.3% | 9/45 | 171/214 | 7/214 |
+
+Replay checks the first five frames of each logged lateral maneuver, stopping when the demonstrated direction ends or changes. Either a slide or a diagonal toward the demonstrated side counts as a match. The metric shows whether the policy steers early on expert footage. It does not measure clearance or recovery after the drone takes a different path.
