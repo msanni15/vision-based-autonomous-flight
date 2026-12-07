@@ -9,11 +9,13 @@ import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, WeightedRandomSampler
+from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
 from dataloader import create_dataloaders
 from frame_history import with_frame_history
 
 IMAGE_SIZE = (72, 128)
+ARCHITECTURES = ("small-cnn", "mobilenet-v3-small")
 
 
 class CameraPolicy(nn.Sequential):
@@ -31,6 +33,28 @@ class CameraPolicy(nn.Sequential):
             nn.Flatten(),
             nn.Linear(48 * 3 * 5, num_actions),
         )
+
+
+def build_policy(architecture, num_actions, num_frames=1, pretrained=False):
+    if architecture == "small-cnn" and not pretrained:
+        return CameraPolicy(num_actions, num_frames=num_frames)
+    if architecture != "mobilenet-v3-small" or num_frames != 1:
+        raise ValueError(f"Unsupported policy configuration: {architecture}, {num_frames} frames")
+    weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1 if pretrained else None
+    model = mobilenet_v3_small(weights=weights)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, num_actions)
+    return model
+
+
+def restore_policy(checkpoint):
+    """Build a checkpoint's architecture locally and restore its trained weights."""
+    model = build_policy(
+        checkpoint.get("architecture", "small-cnn"),
+        len(checkpoint["stats"]["action_set"]),
+        num_frames=len(checkpoint.get("frame_offsets", (0,))),
+    )
+    model.load_state_dict(checkpoint["model"])
+    return model.eval()
 
 
 def steering_groups(action_set):
@@ -150,8 +174,15 @@ def main(args):
     stats = train_loader.dataset.get_stats()
     num_actions = len(stats["action_set"])
     frame_offsets = (4, 2, 0) if args.frame_history else (0,)
-    model = CameraPolicy(num_actions, num_frames=len(frame_offsets)).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+    model = build_policy(
+        args.architecture, num_actions, num_frames=len(frame_offsets), pretrained=args.pretrained,
+    ).to(device)
+    if args.pretrained:
+        model.requires_grad_(False)
+        model.classifier[-1].requires_grad_(True)
+        optimizer = torch.optim.AdamW(model.classifier[-1].parameters(), lr=0.001)
+    else:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
 
     # Account for the loader's random left-right mirroring when estimating
     # class frequencies. Square-root weighting tempers the rare hover class.
@@ -173,10 +204,21 @@ def main(args):
     best = -1.0
     print(json.dumps({"train_trials": train_trials, "val_trials": val_trials,
                       "action_set": stats["action_set"], "frame_offsets": frame_offsets,
+                      "architecture": args.architecture, "pretrained": args.pretrained,
+                      "freeze_epochs": args.freeze_epochs,
                       "direction_loss_weight": args.direction_loss_weight}), flush=True)
 
     for epoch in range(1, args.epochs + 1):
         model.train()
+        if args.pretrained:
+            if epoch == args.freeze_epochs + 1:
+                tail = model.features[-3:]
+                tail.requires_grad_(True)
+                optimizer.add_param_group({"params": tail.parameters(), "lr": 0.0001})
+            if epoch <= args.freeze_epochs:
+                model.features.eval()
+            else:
+                model.features[:-3].eval()
         total_action_loss = 0.0
         total_weight = 0.0
         total_direction_loss = 0.0
@@ -217,6 +259,8 @@ def main(args):
                 "seed": args.seed, "loss": args.loss, "onset_weight": args.onset_weight,
                 "frame_offsets": frame_offsets,
                 "direction_loss_weight": args.direction_loss_weight,
+                "architecture": args.architecture, "pretrained": args.pretrained,
+                "freeze_epochs": args.freeze_epochs,
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -224,13 +268,18 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("il_dataset"))
-    parser.add_argument("--output", type=Path, default=Path("staff_policy.pt"))
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--architecture", choices=ARCHITECTURES, default="small-cnn")
+    parser.add_argument("--pretrained", action="store_true",
+                        help="Initialize MobileNetV3-Small with ImageNet weights")
+    parser.add_argument("--freeze-epochs", type=int,
+                        help="Train only the new command layer for this many epochs (default 1 with pretraining)")
     parser.add_argument("--image-size", nargs=2, type=int, default=IMAGE_SIZE, metavar=("HEIGHT", "WIDTH"))
     parser.add_argument("--loss", choices=("weighted", "plain"), default="weighted")
     parser.add_argument("--onset-weight", type=float, default=1.0)
@@ -239,12 +288,25 @@ if __name__ == "__main__":
     parser.add_argument("--direction-loss-weight", type=float, default=0.0,
                         help="Weight of the optional left/no lateral motion/right loss")
     args = parser.parse_args()
+    if args.architecture == "mobilenet-v3-small" and args.frame_history:
+        parser.error("MobileNetV3-Small takes a single RGB frame")
+    if args.pretrained and args.architecture != "mobilenet-v3-small":
+        parser.error("--pretrained requires --architecture mobilenet-v3-small")
+    if args.freeze_epochs is None:
+        args.freeze_epochs = 1 if args.pretrained else 0
+    if not 0 <= args.freeze_epochs <= args.epochs or (args.freeze_epochs and not args.pretrained):
+        parser.error("--freeze-epochs requires pretraining and must be between zero and --epochs")
     if not np.isfinite(args.direction_loss_weight) or args.direction_loss_weight < 0:
         parser.error("direction loss weight must be finite and nonnegative")
     if not np.isfinite(args.onset_weight) or args.onset_weight < 1:
         parser.error("onset weight must be finite and at least 1")
     if min(args.epochs, args.batch_size, args.threads, *args.image_size) < 1 or args.workers < 0:
         parser.error("epochs, batch size and threads must be positive, and workers nonnegative")
+    if args.output is None:
+        args.output = Path({
+            "small-cnn": "staff_policy.pt",
+            "mobilenet-v3-small": "staff_policy_mobilenet.pt",
+        }[args.architecture])
     if args.output.suffix != ".pt":
         parser.error("output must have a .pt extension")
     main(args)

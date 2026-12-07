@@ -174,3 +174,16 @@ Direction-first selection uses the same lateral groups as the auxiliary loss. It
 | Direction loss | Direction first | 8/14 | 3/14 | 3/14 | 313/1,391 (22.5%) |
 
 The median delay on matched pole-ahead first choices was zero logged frames in all four comparisons. Direction-first selection produced more lateral predictions during steady forward and more opposite first choices for both checkpoints. The original checkpoint with direct selection remains the offline baseline. The criterion for a fresh-split rerun was an increase in matched first choices with no increase in opposite first choices. Neither comparison met it. This replay measures agreement with pilots and uses the same validation footage as the earlier work.
+
+## ImageNet transfer learning
+
+```sh
+python train_policy.py --architecture mobilenet-v3-small --pretrained --image-size 144 256 --epochs 5 --output staff_policy_mobilenet.pt
+python evaluate_avoidance.py --review staff_onset_review.csv --action-review staff_action_replay_worksheet.csv staff_policy_144_weighted.pt staff_policy_mobilenet.pt
+```
+
+The MobileNetV3-Small run starts from Torchvision's ImageNet-1K weights and uses the existing staff split, weighted cross-entropy, and course preprocessing. The first epoch trains only the new six-command output layer at a learning rate of 0.001. The last three feature modules then fine-tune at 0.0001 while the output layer continues to train. The input stays wide at 144 × 256. Train and flight use the same camera crop, resize, and normalization.
+
+The checkpoint stores the architecture and image size for both replay and the camera-only preview in `fly_policy.py`. Existing checkpoints default to the original CNN. The ImageNet download is used when starting pretrained training. Replay and preview load the trained checkpoint locally.
+
+The action worksheet scores the predicted command as acceptable, blocked, or unknown. A command missing from both label cells is unknown, including all predictions on the row flagged as glitchy. The scorer also reports how often the model chooses straight forward when forward is explicitly blocked. This worksheet covers eight frames on the existing validation split.

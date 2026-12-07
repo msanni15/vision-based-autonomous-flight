@@ -10,9 +10,70 @@ from statistics import median
 import torch
 from torch.utils.data import DataLoader
 
+from audit_demonstrations import STAFF_ACTION_NAMES
 from dataloader import CrazyflieILDataset
 from frame_history import with_frame_history
-from train_policy import CameraPolicy, direction_first_actions, steering_groups, steering_onsets
+from train_policy import direction_first_actions, restore_policy, steering_groups, steering_onsets
+
+COMMAND_NAMES = {action: name.lower().replace("-", "_") for action, name in STAFF_ACTION_NAMES.items()}
+
+
+def read_action_review(path):
+    reviews = {}
+    known = set(COMMAND_NAMES.values())
+    with path.open(newline="") as source:
+        reader = csv.DictReader(source)
+        if not {"trial", "image", "acceptable", "blocked"} <= set(reader.fieldnames or ()):
+            raise ValueError("Action review needs trial, image, acceptable, and blocked columns")
+        for index, row in enumerate(reader, start=2):
+            trial = int(row["trial"])
+            image = Path(row["image"].strip())
+            if image.parent.name != "images" or (
+                image.parent.parent.name and image.parent.parent.name != f"trial_{trial:02d}"
+            ):
+                raise ValueError(f"Row {index}: image path does not match trial {trial}")
+            key = (trial, f"images/{image.name}")
+            if key in reviews:
+                raise ValueError(f"Row {index}: duplicate trial and image")
+            acceptable, blocked = (
+                {value.strip() for value in (row[field] or "").split("|") if value.strip()}
+                for field in ("acceptable", "blocked")
+            )
+            if (acceptable | blocked) - known or acceptable & blocked:
+                raise ValueError(f"Row {index}: unknown command or overlapping labels")
+            reviews[key] = (acceptable, blocked)
+    if not reviews:
+        raise ValueError("Action review has no rows")
+    return reviews
+
+
+def score_action_review(data, predictions, actions, reviews):
+    counts = Counter(acceptable=0, blocked=0, unknown=0, forward_blocked_rows=0,
+                     forward_on_blocked_rows=0)
+    results = []
+    for (trial_idx, frame_idx), predicted in zip(data.samples, predictions, strict=True):
+        trial = data.trials[trial_idx]
+        image = trial["data_log"][frame_idx]["image_path"]
+        key = (trial["trial_number"], image)
+        if key not in reviews:
+            continue
+        command = COMMAND_NAMES[tuple(actions[predicted])]
+        acceptable, blocked = reviews[key]
+        if command in acceptable:
+            status = "acceptable"
+        elif command in blocked:
+            status = "blocked"
+        else:
+            status = "unknown"
+        counts[status] += 1
+        if "forward" in blocked:
+            counts["forward_blocked_rows"] += 1
+            counts["forward_on_blocked_rows"] += int(command == "forward")
+        results.append({"trial": key[0], "image": image, "prediction": command, "result": status})
+    if len(results) != len(reviews):
+        missing = reviews.keys() - {(row["trial"], row["image"]) for row in results}
+        raise ValueError(f"Action review rows outside this checkpoint's validation frames: {sorted(missing)}")
+    return {**counts, "rows": results}
 
 
 def first_steering_summary(events):
@@ -34,7 +95,7 @@ def first_steering_summary(events):
 
 
 @torch.inference_mode()
-def replay(path, data_dir, reviewed_scenes, decode="command"):
+def replay(path, data_dir, reviewed_scenes, decode="command", action_review=None):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     stats = checkpoint["stats"]
     actions = stats["action_set"]
@@ -43,9 +104,7 @@ def replay(path, data_dir, reviewed_scenes, decode="command"):
         stats=stats, image_size=tuple(stats["image_size"]), verbose=False,
     )
     frame_offsets = checkpoint.get("frame_offsets", (0,))
-    model = CameraPolicy(len(actions), num_frames=len(frame_offsets))
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    model = restore_policy(checkpoint)
     groups = steering_groups(actions) if decode == "direction-first" else None
 
     predictions = []
@@ -138,6 +197,7 @@ def replay(path, data_dir, reviewed_scenes, decode="command"):
 
     print(json.dumps({
         "checkpoint": str(path),
+        "architecture": checkpoint.get("architecture", "small-cnn"),
         "decode": decode,
         "image_size": stats["image_size"],
         "frame_offsets": frame_offsets,
@@ -152,6 +212,10 @@ def replay(path, data_dir, reviewed_scenes, decode="command"):
         "steady_forward_replay": dict(steady_forward),
         "onset_events": events,
         "reviewed_scenes": scenes,
+        "action_review": (
+            score_action_review(data, predictions, actions, action_review)
+            if action_review is not None else None
+        ),
     }))
 
 
@@ -160,9 +224,12 @@ if __name__ == "__main__":
     parser.add_argument("checkpoints", nargs="+", type=Path)
     parser.add_argument("--data", type=Path, default=Path("il_dataset"))
     parser.add_argument("--review", type=Path, help="CSV with trial, image, and scene columns")
+    parser.add_argument("--action-review", type=Path,
+                        help="CSV with acceptable and blocked commands for individual validation frames")
     parser.add_argument("--decode", choices=("command", "direction-first"), default="command",
                         help="Select the single top command or the top direction first")
     args = parser.parse_args()
+    action_review = read_action_review(args.action_review) if args.action_review else None
     reviewed_scenes = None
     if args.review:
         with args.review.open(newline="") as source:
@@ -172,4 +239,4 @@ if __name__ == "__main__":
             parser.error("review CSV contains duplicate trial and image pairs")
     torch.set_num_threads(2)
     for checkpoint_path in args.checkpoints:
-        replay(checkpoint_path, args.data, reviewed_scenes, args.decode)
+        replay(checkpoint_path, args.data, reviewed_scenes, args.decode, action_review)
