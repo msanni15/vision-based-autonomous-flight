@@ -76,3 +76,19 @@ These examples suggest separating pole avoidance from goal and boundary correcti
 | Steering during steady-forward windows | 354/1,391 (25.4%) | 947/1,391 (68.1%) |
 
 The onset-sampled checkpoint increases early same-side steering and substantially increases opposite-side and steady-forward steering. Keep the original checkpoint as the offline baseline. This comparison uses one seed and the same validation trials for checkpoint selection and replay.
+
+## Replay by scene
+
+```sh
+python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt staff_policy_onset.pt
+```
+
+The accompanying CSV records a manual review of all 45 opening frames. A pole visibly ahead on the approach was marked as pole ahead. Scenes dominated by the goal markings or boundary net with no pole ahead were marked as goal or boundary. Peripheral poles, mixed cues, and frames with enough interference to obscure the scene were marked ambiguous. The labels describe the visible scene and do not establish pilot intent or clearance. These are exploratory groups within the existing validation split.
+
+| Scene | Onsets | Early same-side, original | Early same-side, sampled | Opposite-side frames, original | Opposite-side frames, sampled |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pole ahead | 14 | 8 | 11 | 5 | 15 |
+| Goal or boundary | 15 | 6 | 10 | 8 | 25 |
+| Ambiguous | 16 | 7 | 13 | 4 | 11 |
+
+Even in scenes with a pole ahead, sampling brought more early matches and more opposite-side predictions. Either can occur during the same maneuver. Keep the original checkpoint for offline comparison. For a follow-up model experiment, a brief frame history at the same 72 × 128 resolution would test whether motion cues help distinguish a committed maneuver from a transient correction.
