@@ -43,3 +43,5 @@ The first command replays recorded frames and reports the first confirmation. Th
 Offline, the detector confirmed the taped square in 33 of 38 staff recordings. Several confirmations occurred well before the pilot stopped. It gave no candidate on the interference frame flagged in [the replay worksheet](staff_action_replay_worksheet.csv). These checks use the original recorded camera and turf. The marker behavior, live latency, and touchdown position still need verification with our equipment.
 
 See [CNN_REVIEW.md](CNN_REVIEW.md) for the partner's backbone, augmentation, and hardware review.
+
+The optional [segmentation replay tool](segmentation_replay.py) runs a local ADE20K SegFormer checkpoint on worksheet frames and writes local overlay images. It requires Transformers in the evaluation environment and the model files from NVIDIA's public checkpoint. The vision loop stays on the laptop and sends commands to the Crazyflie over the radio.
