@@ -109,3 +109,22 @@ Replay records the first lateral prediction in the existing five-frame window. D
 I reviewed frames approximately 0.22 seconds before through 0.22 seconds after the six pole-ahead onsets where the baseline's first steering was absent or opposite. Several sequences show nearly the same obstacle geometry just before and at the command change. Trials 13 and 24 show strong interference in parts of those windows. Trial 24 also shows a three-frame diagonal command followed by straight forward. These examples do not support a common label shift.
 
 The median gap immediately before a logged onset was 55 ms. Six of the 45 gaps exceeded 100 ms and the longest was 660 ms. The median span back four logged samples was 222 ms, with a maximum of 1.16 seconds before trial-start padding. The course recorder timestamps the loop before reading the camera and copies the command after saving the image. The recordings do not contain independent camera-exposure or radio-send timestamps, so they cannot establish actual camera-to-command latency.
+
+### Five-epoch result
+
+| Validation measure | Single frame | Three frames |
+| --- | ---: | ---: |
+| Frame accuracy | 56.2% | 53.5% |
+| Mean class recall | 33.9% | 37.2% |
+| First steering matches on all reviewed onsets | 20/45 | 18/45 |
+| First steering opposite on all reviewed onsets | 5/45 | 8/45 |
+| Pole-ahead first steering matches | 8/14 | 9/14 |
+| Pole-ahead first steering opposite | 1/14 | 3/14 |
+| Pole-ahead onsets without a lateral prediction | 5/14 | 2/14 |
+| Pole-ahead onsets with a reversal | 0/14 | 1/14 |
+| Median first-choice delay on matched pole-ahead onsets | 0 frames | 0 frames |
+| Lateral predictions in steady-forward windows | 354/1,391 (25.4%) | 484/1,391 (34.8%) |
+
+Epoch 5 selected the three-frame checkpoint. Pure-right recall rose from 18.1% to 31.9% and pure-left recall rose from 28.3% to 46.1%. The extra pole-ahead matches came with more opposite first choices and more lateral predictions in steady-forward windows. Keep the one-frame checkpoint as the offline baseline.
+
+Reloaded checkpoint replay reproduced the saved confusion matrix, and the stacked preprocessing matched independent raw-frame preprocessing on 54 examples, including trial starts. These results use the same validation split for selection and replay, with one seed per configuration.
