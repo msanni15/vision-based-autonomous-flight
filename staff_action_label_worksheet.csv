@@ -1,0 +1,9 @@
+trial,image,time_s,pilot_command,acceptable,blocked,notes
+34,il_dataset/trial_34/images/frame_000121.jpg,6.69,forward_right,forward_right | forward_left,forward,not sure if u can go left or right cuz idk how close it is to the pole and there are others on the left and right
+2,il_dataset/trial_02/images/frame_000056.jpg,3.11,forward_right,forward,left | right | forward_left | forward_right,
+2,il_dataset/trial_02/images/frame_000158.jpg,8.73,forward_left,forward_left,right | forward_right | forward,
+12,il_dataset/trial_12/images/frame_000042.jpg,2.49,right,forward_right | right,forward_left,
+12,il_dataset/trial_12/images/frame_000177.jpg,10.29,left,forward_right,forward_left,
+34,il_dataset/trial_34/images/frame_000330.jpg,18.10,forward_left,forward,,land soon
+12,il_dataset/trial_12/images/frame_000123.jpg,7.15,forward,forward | forward_right,forward_left,
+34,il_dataset/trial_34/images/frame_000243.jpg,13.35,forward,forward | forward_right,,
