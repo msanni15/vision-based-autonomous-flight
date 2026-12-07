@@ -15,3 +15,19 @@ The manual geometry recovered the previously missed obstacle at 15 and 20 cm. At
 Overall, the calibrated method did not find more of the reviewed blocked scenes. Keep worked examples in replay. Next, test whether a lightweight course detector can recover usable pole positions before their bases leave the frame, including a short history of past detections. Expand the independent review before deciding whether the geometry is useful in camera preview.
 
 Run the comparison with `clearance_replay.py`. The case manifest, complete report, and generated overlays are local to the staff dataset workspace.
+
+## Color cue experiment
+
+Run `python color_pole_replay.py --cases il_dataset/clearance_review/cases.json --out il_dataset/color_pole_review` to replay blue and red masks. The detector looks for tall connected regions and uses their visible bottoms as candidate bases. The offline tracker uses recorded poses to keep estimates that agree across recent frames.
+
+| Test on the five box-labeled validation frames | Pole boxes matched |
+| --- | ---: |
+| Original staff frames, blue/red detector | 11/14 |
+| Simulated green poles, blue/red detector | 0/14 |
+| Simulated green poles, green detection enabled | 1/14 |
+
+A match required at least 30% box overlap by intersection over union, with one proposal per reviewed box. The green test changes the hue of saturated blue/red pixels inside the reviewed boxes. It measures sensitivity to a synthetic color shift.
+
+Processing took about 2 ms at the 95th percentile on CPU, excluding playback file reads and live capture or radio. The color-based image alert caught 3/4 blocked cases and triggered on 1/7 clear cases across all reviewed clips, matching the old region's counts. On the two calibrated blocked clips, the color bases and short tracks gave no confirmed ground alert. The color mask found both poles in the key miss but their bases were unavailable by the reviewed frame. The glitch clip produced seven proposals and no confirmed image alert.
+
+Use color as a candidate cue. The green stress test and clearance results leave a need for a detector that learns pole shape and identifies the base across colors.
