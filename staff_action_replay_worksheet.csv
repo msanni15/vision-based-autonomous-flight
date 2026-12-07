@@ -1,9 +1,9 @@
 trial,image,time_s,pilot_command,acceptable,blocked,notes
-36,il_dataset/trial_36/images/frame_000264.jpg,14.48,forward_right,,,
-1,il_dataset/trial_01/images/frame_000121.jpg,6.74,forward_left,,,
-14,il_dataset/trial_14/images/frame_000212.jpg,12.51,left,,,
-23,il_dataset/trial_23/images/frame_000218.jpg,12.48,forward_right,,,
-1,il_dataset/trial_01/images/frame_000273.jpg,15.17,forward,,,
-13,il_dataset/trial_13/images/frame_000154.jpg,8.97,forward,,,
-24,il_dataset/trial_24/images/frame_000152.jpg,8.50,forward,,,
-29,il_dataset/trial_29/images/frame_000257.jpg,14.27,forward_right,,,
+36,il_dataset/trial_36/images/frame_000264.jpg,14.48,forward_right,forward_left,forward,even tho the command pciked forward right i dont think thats the best move
+1,il_dataset/trial_01/images/frame_000121.jpg,6.74,forward_left,forward_left,,
+14,il_dataset/trial_14/images/frame_000212.jpg,12.51,left,forward_left,forward,
+23,il_dataset/trial_23/images/frame_000218.jpg,12.48,forward_right,forward_right | forward,forward_left,
+1,il_dataset/trial_01/images/frame_000273.jpg,15.17,forward,forward,,land
+13,il_dataset/trial_13/images/frame_000154.jpg,8.97,forward,forward_left,forward_right | forward,
+24,il_dataset/trial_24/images/frame_000152.jpg,8.50,forward,,,the frame is like super glitchy and broken. need to code against this
+29,il_dataset/trial_29/images/frame_000257.jpg,14.27,forward_right,forward,,land soon
