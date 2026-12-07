@@ -137,3 +137,22 @@ python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt sta
 ```
 
 The six command logits feed both the original weighted command cross-entropy and an auxiliary left, no lateral motion, or right cross-entropy. The auxiliary loss sums the model probabilities of commands sharing the sign of lateral velocity and is unweighted. The exact-command loss retains the baseline class weights. The run uses a coefficient of 0.25 for the auxiliary term, chosen before training. There are no extra model parameters, and inference still takes the highest-scoring of the six commands. The single-frame input, resolution, seed, trials, augmentation, and five-epoch budget follow the baseline.
+
+### Five-epoch result
+
+| Held-out replay measure | Original | Added direction loss |
+| --- | ---: | ---: |
+| Exact command accuracy | 56.2% | 59.5% |
+| Mean command recall | 33.9% | 32.7% |
+| Frame-level lateral direction accuracy | 59.4% | 62.7% |
+| First steer matches the pilot with a pole ahead | 8/14 | 8/14 |
+| First steer opposes the pilot with a pole ahead | 1/14 | 2/14 |
+| Pole-ahead onset without a lateral prediction | 5/14 | 4/14 |
+| Median first-choice delay on matched pole-ahead onsets | 0 frames | 0 frames |
+| Lateral predictions in steady-forward windows | 354/1,391 (25.4%) | 249/1,391 (17.9%) |
+
+Epoch 5 selected both checkpoints. The new loss removed 105 lateral predictions from steady-forward windows. The pool of eight correctly handled pole onsets stayed the same. The only pole-ahead first-choice change was trial 13, frame 000006, where the original gave no lateral command and the new model steered opposite the pilot. That frame shows interference. Pure-right command recall fell from 18.1% to 9.1%.
+
+Keep the original checkpoint as the offline baseline. The next low-cost replay would choose a direction by the combined probability of its commands, then choose the highest-scoring command within that direction. Compare it with direct command selection using both existing checkpoints. If the pilot-side matches and wrong-side counts support the change, re-train the candidates with a fresh whole-trial holdout and review pole onsets there. The current results use one seed and the same validation split for checkpoint selection and replay. The recordings do not establish flight clearance.
+
+Both saved checkpoints reloaded and reproduced their confusion matrices. The direction loss was verified against an explicit sum of command probabilities within each target direction.
