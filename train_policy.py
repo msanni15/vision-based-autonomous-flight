@@ -11,16 +11,17 @@ from torch import nn
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from dataloader import create_dataloaders
+from frame_history import with_frame_history
 
 IMAGE_SIZE = (72, 128)
 
 
 class CameraPolicy(nn.Sequential):
-    """Predict one command from a normalized RGB frame."""
+    """Predict one command from one or more normalized RGB frames."""
 
-    def __init__(self, num_actions):
+    def __init__(self, num_actions, num_frames=1):
         super().__init__(
-            nn.Conv2d(3, 16, 5, stride=2, padding=2),
+            nn.Conv2d(3 * num_frames, 16, 5, stride=2, padding=2),
             nn.ReLU(),
             nn.Conv2d(16, 32, 3, stride=2, padding=1),
             nn.ReLU(),
@@ -114,7 +115,8 @@ def main(args):
         train_loader = onset_weighted_loader(train_loader, args.onset_weight, args.seed)
     stats = train_loader.dataset.get_stats()
     num_actions = len(stats["action_set"])
-    model = CameraPolicy(num_actions).to(device)
+    frame_offsets = (4, 2, 0) if args.frame_history else (0,)
+    model = CameraPolicy(num_actions, num_frames=len(frame_offsets)).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
 
     # Account for the loader's random left-right mirroring when estimating
@@ -127,10 +129,12 @@ def main(args):
     weights = effective_counts.clamp_min(1).rsqrt()
     class_weights = (weights / weights.mean()).to(device) if args.loss == "weighted" else None
     criterion = nn.CrossEntropyLoss(weight=class_weights)
+    train_loader = with_frame_history(train_loader, frame_offsets)
+    val_loader = with_frame_history(val_loader, frame_offsets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     best = -1.0
     print(json.dumps({"train_trials": train_trials, "val_trials": val_trials,
-                      "action_set": stats["action_set"]}), flush=True)
+                      "action_set": stats["action_set"], "frame_offsets": frame_offsets}), flush=True)
 
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -157,6 +161,7 @@ def main(args):
                 "model": model.state_dict(), "stats": stats, "metrics": metrics,
                 "train_trials": train_trials, "val_trials": val_trials,
                 "seed": args.seed, "loss": args.loss, "onset_weight": args.onset_weight,
+                "frame_offsets": frame_offsets,
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -174,6 +179,8 @@ if __name__ == "__main__":
     parser.add_argument("--image-size", nargs=2, type=int, default=IMAGE_SIZE, metavar=("HEIGHT", "WIDTH"))
     parser.add_argument("--loss", choices=("weighted", "plain"), default="weighted")
     parser.add_argument("--onset-weight", type=float, default=1.0)
+    parser.add_argument("--frame-history", action="store_true",
+                        help="Stack the current frame and frames two and four samples earlier")
     args = parser.parse_args()
     if not np.isfinite(args.onset_weight) or args.onset_weight < 1:
         parser.error("onset weight must be finite and at least 1")

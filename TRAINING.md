@@ -92,3 +92,20 @@ The accompanying CSV records a manual review of all 45 opening frames. A pole vi
 | Ambiguous | 16 | 7 | 13 | 4 | 11 |
 
 Even in scenes with a pole ahead, sampling brought more early matches and more opposite-side predictions. Either can occur during the same maneuver. Keep the original checkpoint for offline comparison. For a follow-up model experiment, a brief frame history at the same 72 × 128 resolution would test whether motion cues help distinguish a committed maneuver from a transient correction.
+
+## Three-frame policy
+
+```sh
+python train_policy.py --frame-history --output staff_policy_history.pt
+python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt staff_policy_history.pt
+```
+
+The input stacks the frames four samples back, two samples back, and the current frame, in that order. The first retained frame pads any missing history at a trial start. Within each stack, all three frames use the same mirror, affine, and color augmentation, with mirroring applied to the current action label. The first convolution now takes nine input channels. The remaining layers, six commands, loss weights, resolution, trial split, and five-epoch training budget match the baseline. The comparison uses the original shuffled sampling.
+
+Replay records the first lateral prediction in the existing five-frame window. Delay is measured from the logged pilot onset for events where the first prediction matches the pilot's side. A reversal means the model predicted both lateral directions within the same window, even if they were separated by forward predictions. Delay uses logged frame timestamps.
+
+### Recorded timing review
+
+I reviewed frames approximately 0.22 seconds before through 0.22 seconds after the six pole-ahead onsets where the baseline's first steering was absent or opposite. Several sequences show nearly the same obstacle geometry just before and at the command change. Trials 13 and 24 show strong interference in parts of those windows. Trial 24 also shows a three-frame diagonal command followed by straight forward. These examples do not support a common label shift.
+
+The median gap immediately before a logged onset was 55 ms. Six of the 45 gaps exceeded 100 ms and the longest was 660 ms. The median span back four logged samples was 222 ms, with a maximum of 1.16 seconds before trial-start padding. The course recorder timestamps the loop before reading the camera and copies the command after saving the image. The recordings do not contain independent camera-exposure or radio-send timestamps, so they cannot establish actual camera-to-command latency.
