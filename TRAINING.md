@@ -46,3 +46,33 @@ python evaluate_avoidance.py staff_policy.pt staff_policy_144_weighted.pt staff_
 | 72 × 128 | Plain | 5 | 65.5% | 27.3% | 9/45 | 171/214 | 7/214 |
 
 Replay checks the first five frames of each logged lateral maneuver, stopping when the demonstrated direction ends or changes. Either a slide or a diagonal toward the demonstrated side counts as a match. The metric shows whether the policy steers early on expert footage. It does not measure clearance or recovery after the drone takes a different path.
+
+## Sampling the start of a steering maneuver
+
+```sh
+python train_policy.py --onset-weight 3 --output staff_policy_onset.pt
+python evaluate_avoidance.py staff_policy.pt staff_policy_onset.pt
+```
+
+The sampler draws with replacement and keeps the same number of training examples per epoch. It triples the sampling weight of 693 of 10,078 training frames in the first five frames of a lateral maneuver. The model, split, loss weights, resolution, augmentation, and training budget follow the original baseline. The sampling change also changes which ordinary frames repeat within an epoch.
+
+For unintended steering, replay counts lateral predictions at the centers of 11 consecutive straight-forward commands. This measures disagreement with the pilot during steady forward motion. The logs do not label obstacle clearance.
+
+A spot check of six missed onsets showed several situations grouped by the same metric:
+
+- Trial 13, frame 000006 shows a near-center pole and strong camera color distortion when the pilot begins sliding left.
+- Trial 24, frame 000026 starts forward-right and changes to pure right two frames later. Both commands steer toward the same side.
+- Trial 29, frame 000257 shows the goal region and a three-frame diagonal correction, with no pole visible ahead.
+- Trial 36, frame 000264 shows a close pole near the center-right of the frame. Trial 36, frame 000425 and trial 38, frame 000476 show the boundary net with no pole ahead.
+
+These examples suggest separating pole avoidance from goal and boundary corrections in future replay review. They do not establish a consistent timing offset.
+
+| Validation measure | Original checkpoint (epoch 5) | Onset sampler (epoch 4) |
+| --- | ---: | ---: |
+| Frame accuracy | 56.2% | 36.4% |
+| Mean class recall | 33.9% | 37.0% |
+| Maneuvers with early same-side steering | 21/45 | 34/45 |
+| Opening frames with opposite-side steering | 17/214 | 51/214 |
+| Steering during steady-forward windows | 354/1,391 (25.4%) | 947/1,391 (68.1%) |
+
+The onset-sampled checkpoint increases early same-side steering and substantially increases opposite-side and steady-forward steering. Keep the original checkpoint as the offline baseline. This comparison uses one seed and the same validation trials for checkpoint selection and replay.
