@@ -187,3 +187,23 @@ The MobileNetV3-Small run starts from Torchvision's ImageNet-1K weights and uses
 The checkpoint stores the architecture and image size for both replay and the camera-only preview in `fly_policy.py`. Existing checkpoints default to the original CNN. The ImageNet download is used when starting pretrained training. Replay and preview load the trained checkpoint locally.
 
 The action worksheet scores the predicted command as acceptable, blocked, or unknown. A command missing from both label cells is unknown, including all predictions on the row flagged as glitchy. The scorer also reports how often the model chooses straight forward when forward is explicitly blocked. This worksheet covers eight frames on the existing validation split.
+
+### Five-epoch MobileNet result
+
+Training used the Mac GPU with `--device mps --workers 2`. Epoch 5 selected MobileNet, and the comparison CNN uses its saved epoch 4 checkpoint from its five-epoch run. Both checkpoints use the same 144 × 256 input and eight validation flights.
+
+| Measure | Small CNN | ImageNet MobileNetV3-Small |
+| --- | ---: | ---: |
+| Exact command accuracy | 56.5% | 59.2% |
+| Mean command recall | 32.1% | 36.9% |
+| First steer matches pilot on pole-ahead clips | 8/14 | 10/14 |
+| First steer opposes pilot on pole-ahead clips | 1/14 | 2/14 |
+| Explicitly acceptable worksheet predictions | 5/8 | 1/8 |
+| Explicitly blocked worksheet predictions | 1/8 | 1/8 |
+| Unknown worksheet predictions | 2/8 | 6/8 |
+| Went forward where forward was labeled blocked | 1/3 | 1/3 |
+| CPU preprocessing, marker check, and inference, p95 | 2.1 ms | 22.3 ms |
+
+MobileNet made more first steering matches and one extra opposite first choice. On the worksheet it still went forward on the same blocked row, trial 13 frame 154. Six MobileNet choices were outside the manually marked command sets. Leave these unknown until the clips establish whether the alternatives have clearance. The small CNN remains the comparison for flight-preview work.
+
+Training loss fell from 1.370 to 0.839, and the final epoch had the strongest mean recall of the run. A longer fine-tune is worth comparing on a fresh whole-flight validation split, with a larger action review focused on blocked approaches. Both models reloaded on CPU and reproduced their saved confusion matrices. The timing used reconstructed receiver frames and excludes live camera capture and radio communication.
