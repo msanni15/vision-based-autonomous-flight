@@ -9,7 +9,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataloader import CrazyflieILDataset
-from train_policy import CameraPolicy
+from train_policy import CameraPolicy, steering_onsets
 
 
 @torch.inference_mode()
@@ -38,14 +38,15 @@ def replay(path, data_dir):
     observed = support > 0
 
     onsets = Counter()
+    steady_forward = Counter()
+    misses = []
     offset = 0
     for trial in data.trials:
         entries = trial["data_log"][trial["start"]:trial["end"]]
         lateral = [entry["action"][1] for entry in entries]
         # Include a maneuver already in progress at the beginning of a trial.
-        for i, command in enumerate(lateral):
-            if not command or (i and lateral[i - 1] * command > 0):
-                continue
+        for i in steering_onsets(lateral):
+            command = lateral[i]
             onsets["maneuvers"] += 1
             matched = False
             for j in range(i, min(i + 5, len(lateral))):
@@ -63,6 +64,21 @@ def replay(path, data_dir):
                     onsets["hover_or_other_frames"] += 1
                 onsets["frames"] += 1
             onsets["maneuvers_with_same_side_prediction"] += int(matched)
+            if not matched:
+                misses.append({
+                    "trial": trial["trial_number"],
+                    "image": entries[i]["image_path"],
+                    "timestamp": entries[i]["timestamp"],
+                    "command": entries[i]["action"],
+                })
+        # Evaluate centers of 11-frame forward windows as a proxy for segments
+        # where the pilot wanted no lateral motion. Visibility is not labeled.
+        for i in range(5, len(entries) - 5):
+            if all(row["action"][0] > 0 and not any(row["action"][1:])
+                   for row in entries[i - 5:i + 6]):
+                steady_forward["frames"] += 1
+                if actions[predictions[offset + i]][1]:
+                    steady_forward["steering_predictions"] += 1
         offset += len(entries)
 
     print(json.dumps({
@@ -74,6 +90,8 @@ def replay(path, data_dir):
         "actions": actions,
         "confusion_matrix": confusion.tolist(),
         "onset_replay": dict(onsets),
+        "steady_forward_replay": dict(steady_forward),
+        "missed_onsets": misses,
     }))
 
 

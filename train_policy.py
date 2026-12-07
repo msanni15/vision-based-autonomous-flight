@@ -8,6 +8,7 @@ import random
 import numpy as np
 import torch
 from torch import nn
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from dataloader import create_dataloaders
 
@@ -29,6 +30,38 @@ class CameraPolicy(nn.Sequential):
             nn.Flatten(),
             nn.Linear(48 * 3 * 5, num_actions),
         )
+
+
+def steering_onsets(lateral):
+    """Yield the start of each continuous run in a lateral direction."""
+    for index, command in enumerate(lateral):
+        if command and (index == 0 or lateral[index - 1] * command <= 0):
+            yield index
+
+
+def onset_weighted_loader(loader, multiplier, seed):
+    dataset = loader.dataset
+    weights = torch.ones(len(dataset), dtype=torch.double)
+    offset = 0
+    for trial in dataset.trials:
+        entries = trial["data_log"][trial["start"]:trial["end"]]
+        lateral = [entry["action"][1] for entry in entries]
+        for start in steering_onsets(lateral):
+            for index in range(start, min(start + 5, len(lateral))):
+                if lateral[index] * lateral[start] <= 0:
+                    break
+                weights[offset + index] = multiplier
+        offset += len(lateral)
+    sampler = WeightedRandomSampler(
+        weights, len(dataset), generator=torch.Generator().manual_seed(seed)
+    )
+    print(f"Onset sampling: {(weights > 1).sum().item()} boosted frames, weight {multiplier:g}",
+          flush=True)
+    return DataLoader(
+        dataset, batch_size=loader.batch_size, sampler=sampler,
+        num_workers=loader.num_workers, pin_memory=loader.pin_memory,
+        persistent_workers=loader.persistent_workers,
+    )
 
 
 @torch.inference_mode()
@@ -77,6 +110,8 @@ def main(args):
         batch_size=args.batch_size, image_size=tuple(args.image_size), num_workers=args.workers,
         normalize_states=False,
     )
+    if args.onset_weight > 1:
+        train_loader = onset_weighted_loader(train_loader, args.onset_weight, args.seed)
     stats = train_loader.dataset.get_stats()
     num_actions = len(stats["action_set"])
     model = CameraPolicy(num_actions).to(device)
@@ -121,7 +156,7 @@ def main(args):
             torch.save({
                 "model": model.state_dict(), "stats": stats, "metrics": metrics,
                 "train_trials": train_trials, "val_trials": val_trials,
-                "seed": args.seed, "loss": args.loss,
+                "seed": args.seed, "loss": args.loss, "onset_weight": args.onset_weight,
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -138,7 +173,10 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--image-size", nargs=2, type=int, default=IMAGE_SIZE, metavar=("HEIGHT", "WIDTH"))
     parser.add_argument("--loss", choices=("weighted", "plain"), default="weighted")
+    parser.add_argument("--onset-weight", type=float, default=1.0)
     args = parser.parse_args()
+    if not np.isfinite(args.onset_weight) or args.onset_weight < 1:
+        parser.error("onset weight must be finite and at least 1")
     if min(args.epochs, args.batch_size, args.threads, *args.image_size) < 1 or args.workers < 0:
         parser.error("epochs, batch size and threads must be positive, and workers nonnegative")
     if args.output.suffix != ".pt":
