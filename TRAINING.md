@@ -11,3 +11,20 @@ The script uses trials 01–38 from `il_dataset/`. The default seed holds out ei
 Each epoch prints accuracy, mean per-class recall (balanced accuracy), per-class recall, and a confusion matrix with true classes on rows. The printed action set gives the class order. The best validation balanced accuracy selects the `staff_policy.pt` checkpoint. The checkpoint includes the model weights, preprocessing settings, command mapping, split, and validation metrics. Staff recordings and checkpoint files are kept locally by the existing Git ignore rules.
 
 Validation measures imitation on held-out staff footage. It does not measure closed-loop flight, and the same validation split is used to select the checkpoint. For hardware evaluation, first verify live preprocessing and prediction timing with motor commands disabled.
+
+## First run
+
+Five CPU epochs with seed 0. The selected checkpoint was epoch 5, with 56.2% accuracy and 33.9% balanced accuracy on 2,821 validation frames. Always predicting forward gives 63.6% accuracy and 16.7% balanced accuracy on this split. Training loss decreased from 1.469 to 1.171.
+
+| Command | Validation frames | Recall |
+| --- | ---: | ---: |
+| Right | 342 | 18.1% |
+| Hover | 4 | 0.0% |
+| Left | 180 | 28.3% |
+| Forward-right | 300 | 29.0% |
+| Forward | 1,794 | 70.8% |
+| Forward-left | 201 | 57.2% |
+
+The largest steering error was predicting forward on 203 of 342 pure-right frames. For the next staff-only experiment, compare image resolution and pretrained features on the same split, and review what the camera sees at the onset of missed evasive commands. These offline results do not establish flight readiness.
+
+Reloading the selected checkpoint reproduced the validation metrics. Flight-time preprocessing matched the validation tensors on 113 reconstructed raw frames. Offline preprocessing and CPU inference took 0.80 ms median and 0.93 ms at the 95th percentile, excluding camera capture and radio communication.
