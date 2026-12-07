@@ -33,21 +33,37 @@ class CameraPolicy(nn.Sequential):
         )
 
 
+def steering_groups(action_set):
+    """Return the command masks for left, no lateral motion, and right."""
+    # Positive vy is left, zero is no lateral motion, negative is right.
+    directions = 1 - torch.tensor([action[1] for action in action_set]).sign().long()
+    groups = directions.unsqueeze(0) == torch.arange(3).unsqueeze(1)
+    if not groups.any(dim=1).all():
+        raise ValueError("Steering groups require left, no lateral motion, and right commands")
+    return groups
+
+
+def grouped_steering_logits(logits, groups):
+    return logits.unsqueeze(1).masked_fill(~groups, -torch.inf).logsumexp(dim=2)
+
+
+def direction_first_actions(logits, groups):
+    """Choose a direction by total probability, then a command in that direction."""
+    direction = grouped_steering_logits(logits, groups).argmax(dim=1)
+    return logits.masked_fill(~groups[direction], -torch.inf).argmax(dim=1)
+
+
 class SteeringDirectionLoss(nn.Module):
     """Cross-entropy on the probability assigned to each lateral direction."""
 
     def __init__(self, action_set):
         super().__init__()
-        # Positive vy is left, zero is no lateral motion, negative is right.
-        directions = 1 - torch.tensor([action[1] for action in action_set]).sign().long()
-        groups = directions.unsqueeze(0) == torch.arange(3).unsqueeze(1)
-        if not groups.any(dim=1).all():
-            raise ValueError("Direction loss requires left, no lateral motion, and right commands")
-        self.register_buffer("directions", directions)
+        groups = steering_groups(action_set)
+        self.register_buffer("directions", groups.long().argmax(dim=0))
         self.register_buffer("groups", groups)
 
     def forward(self, logits, labels):
-        grouped_logits = logits.unsqueeze(1).masked_fill(~self.groups, -torch.inf).logsumexp(dim=2)
+        grouped_logits = grouped_steering_logits(logits, self.groups)
         return nn.functional.cross_entropy(grouped_logits, self.directions[labels])
 
 

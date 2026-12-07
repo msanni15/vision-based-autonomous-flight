@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader
 
 from dataloader import CrazyflieILDataset
 from frame_history import with_frame_history
-from train_policy import CameraPolicy, steering_onsets
+from train_policy import CameraPolicy, direction_first_actions, steering_groups, steering_onsets
 
 
 def first_steering_summary(events):
@@ -34,7 +34,7 @@ def first_steering_summary(events):
 
 
 @torch.inference_mode()
-def replay(path, data_dir, reviewed_scenes):
+def replay(path, data_dir, reviewed_scenes, decode="command"):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     stats = checkpoint["stats"]
     actions = stats["action_set"]
@@ -46,13 +46,15 @@ def replay(path, data_dir, reviewed_scenes):
     model = CameraPolicy(len(actions), num_frames=len(frame_offsets))
     model.load_state_dict(checkpoint["model"])
     model.eval()
+    groups = steering_groups(actions) if decode == "direction-first" else None
 
     predictions = []
     confusion = torch.zeros((len(actions), len(actions)), dtype=torch.long)
     loader = with_frame_history(DataLoader(data, batch_size=64), frame_offsets)
     for batch in loader:
         labels = batch["action_class"]
-        predicted = model(batch["observation"]).argmax(dim=1)
+        logits = model(batch["observation"])
+        predicted = logits.argmax(dim=1) if groups is None else direction_first_actions(logits, groups)
         predictions.extend(predicted.tolist())
         confusion += torch.bincount(
             labels * len(actions) + predicted, minlength=len(actions) ** 2
@@ -136,6 +138,7 @@ def replay(path, data_dir, reviewed_scenes):
 
     print(json.dumps({
         "checkpoint": str(path),
+        "decode": decode,
         "image_size": stats["image_size"],
         "frame_offsets": frame_offsets,
         "loss": checkpoint.get("loss", "weighted"),
@@ -157,6 +160,8 @@ if __name__ == "__main__":
     parser.add_argument("checkpoints", nargs="+", type=Path)
     parser.add_argument("--data", type=Path, default=Path("il_dataset"))
     parser.add_argument("--review", type=Path, help="CSV with trial, image, and scene columns")
+    parser.add_argument("--decode", choices=("command", "direction-first"), default="command",
+                        help="Select the single top command or the top direction first")
     args = parser.parse_args()
     reviewed_scenes = None
     if args.review:
@@ -167,4 +172,4 @@ if __name__ == "__main__":
             parser.error("review CSV contains duplicate trial and image pairs")
     torch.set_num_threads(2)
     for checkpoint_path in args.checkpoints:
-        replay(checkpoint_path, args.data, reviewed_scenes)
+        replay(checkpoint_path, args.data, reviewed_scenes, args.decode)

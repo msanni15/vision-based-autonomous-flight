@@ -156,3 +156,21 @@ Epoch 5 selected both checkpoints. The new loss removed 105 lateral predictions 
 Keep the original checkpoint as the offline baseline. The next low-cost replay would choose a direction by the combined probability of its commands, then choose the highest-scoring command within that direction. Compare it with direct command selection using both existing checkpoints. If the pilot-side matches and wrong-side counts support the change, re-train the candidates with a fresh whole-trial holdout and review pole onsets there. The current results use one seed and the same validation split for checkpoint selection and replay. The recordings do not establish flight clearance.
 
 Both saved checkpoints reloaded and reproduced their confusion matrices. The direction loss was verified against an explicit sum of command probabilities within each target direction.
+
+## Direction-first command selection
+
+```sh
+python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt staff_policy_direction.pt
+python evaluate_avoidance.py --decode direction-first --review staff_onset_review.csv staff_policy.pt staff_policy_direction.pt
+```
+
+Direction-first selection uses the same lateral groups as the auxiliary loss. It adds the probabilities of commands in each group, takes the best group, then selects its highest-scoring command. Both selections use the same saved model weights and input frames. The default is direct selection of the highest-scoring command.
+
+| Checkpoint | Selection | Pole-ahead first matches | Pole-ahead first opposite | Pole-ahead no steer | Steady-forward lateral predictions |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | Direct | 8/14 | 1/14 | 5/14 | 354/1,391 (25.4%) |
+| Original | Direction first | 9/14 | 2/14 | 3/14 | 451/1,391 (32.4%) |
+| Direction loss | Direct | 8/14 | 2/14 | 4/14 | 249/1,391 (17.9%) |
+| Direction loss | Direction first | 8/14 | 3/14 | 3/14 | 313/1,391 (22.5%) |
+
+The median delay on matched pole-ahead first choices was zero logged frames in all four comparisons. Direction-first selection produced more lateral predictions during steady forward and more opposite first choices for both checkpoints. The original checkpoint with direct selection remains the offline baseline. The criterion for a fresh-split rerun was an increase in matched first choices with no increase in opposite first choices. Neither comparison met it. This replay measures agreement with pilots and uses the same validation footage as the earlier work.
