@@ -23,10 +23,10 @@ python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt
 
 This replay command gives the existing pilot-agreement metrics and uses the older scene-only CSV. For course concepts and demo-day scoring, see [COURSE_REFERENCES.md](COURSE_REFERENCES.md).
 
-## Pick up here
+## Reproduce the DINO label comparison
 
 1. **Get the reviewed DINO labels.** The labeling pass sampled 48 frames from 16 training flights. Review kept 42 frames, including 12 without visible poles. The merged file `il_dataset/dino_label_pass/reviewed_train.json` has **53 images and 128 boxes** including the original seed, plus 57 new approximate pole-base marks. The merged file, review sheets, and staff images are local. For a fresh checkout, follow the proposal, review, and export instructions. [DINO labeling workflow](CLEARANCE_RESULTS.md#dino-assisted-training-labels)
-2. **Train the same lightweight detector on the seed and expanded sets.** Training with the expanded labels is pending. Keep the settings fixed for the first comparison.
+2. **Train the same lightweight detector on the seed and expanded sets.** These commands reproduce the completed 400-step comparison. The checkpoints stay local.
 
    ```sh
    python image_pole_detector.py --labels pole_labels/train.json --steps 400 \
@@ -46,7 +46,11 @@ This replay command gives the existing pilot-agreement metrics and uses the olde
    done
    ```
 
-4. **Move the stronger detector into camera preview once it improves clearance decisions.** Check whether it catches the missed trial 13 approach without raising more alerts on clear clips. Use the receiver to check that the full loop, including capture and command handling, fits the 50 ms budget before testing powered flight.
+At 400 steps and a 0.25 cutoff, the seed model matched 6/14 original poles and the expanded model matched 0/14. Both improved at 1,600 steps. On the full diagnostic replay, they both alerted on 2/4 blocked clips. The seed alerted on 1/7 clear clips and the expanded run alerted on 0/7. Neither alerted at the missed trial 13 frame. Lowering the 400-step expanded model's cutoff to 0.10 triggered there on background clutter. [Training and replay results](CLEARANCE_RESULTS.md#seed-versus-expanded-detector-training)
+
+## Next offline step
+
+Label short approach sequences in training flights where the pole base is visible, and add examples of background objects that generated false boxes. Keep trial 13 for diagnosis. Compare the trained detector and blue/red cue on fresh whole flights before choosing a detector for camera preview. Once the receiver is available, check detection lead time and the full 50 ms loop budget in preview before testing powered flight.
 
 ## Action worksheet reference
 
