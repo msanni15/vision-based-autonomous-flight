@@ -110,4 +110,32 @@ python dino_label_pass.py export --proposals il_dataset/dino_label_pass/proposal
 
 To review, use the numbered proposal sheets. In the review JSON, each case key maps to `{"keep": [1, [2, 300, 200]]}` for kept box indices and optional cropped-image base coordinates. Set the case to `null` when it is unclear and use an empty keep list for a verified pole-free frame. Add missing or replacement objects under `add` using COCO `bbox` and optional `base`. The export adds only reviewed frames to the seed file.
 
-The next comparison should train the **same lightweight detector and settings** with the original and expanded training labels. Keep the validation split fixed, compare box and base accuracy, and check whether the forward alert can recover the blocked approaches at a comparable false-alert rate. Longer term, review a fresh set of whole flights before selecting a detector for camera preview.
+## Seed versus expanded detector training
+
+Trained the same grayscale CNN on the original 11 images and on the expanded 53 images for 400 optimizer steps each, with seed 0, eight samples per step, no recoloring augmentation, and a 0.25 score threshold. Both runs used the same five held-out validation frames. The separate clearance replay uses 14 reviewed clips, including some training flights. Its alert counts are diagnostic.
+
+| Training labels | Original boxes matched | Simulated green boxes matched | Blocked clips with an image alert | Clear clips with an image alert | Replay CPU p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seed, 400 steps | 6/14 | 0/14 | 0/4 | 0/7 | 4.07 ms |
+| Expanded, 400 steps | 0/14 | 0/14 | 0/4 | 0/7 | 5.37 ms |
+
+At 0.25 the seed model made three unmatched proposals on the original validation frames. The expanded model made zero proposals on either set of frames. Neither checkpoint had a confirmed ground or tracked alert in either calibrated blocked clip. Timing excludes frame capture and radio work.
+
+An exploratory threshold sweep on the same clips showed the trade-off. At 0.15 the expanded model matched 7/14 original boxes and flagged 1/4 blocked clips and 0/7 clear clips. It missed trial 13 frame 154. At 0.10 it matched 10/14 original and 5/14 green boxes, with 23 and 29 unmatched proposals respectively. The replay flagged 2/4 blocked and 5/7 clear clips. These settings were inspected on the replay clips and need an independent check before use.
+
+The trial 13 audit replayed the three seconds before frame 154. Both 400-step checkpoints at 0.25 went the entire window without a confirmed alert. At 0.10 the expanded checkpoint raised an image alert at frame 154 from proposals on background structures in the center. The actual blocking pole was farther right, with its base clipped. Of the four earlier manual ground marks, one had a corresponding box with a predicted base about 49 pixels from the mark. The tracked alert was inactive at frame 154.
+
+### Longer training check
+
+The expanded set averages about 60 sampled appearances per image at 400 steps, compared with about 291 for the seed. A follow-up trained both sets for 1,600 steps with the same settings and 0.25 threshold. To reproduce it, change `--steps` to `1600` in both training commands and use separate output names. [Training commands](HANDOFF.md#reproduce-the-dino-label-comparison)
+
+| Training labels | Original boxes matched | Simulated green boxes matched | Blocked clips with an image alert | Clear clips with an image alert | Replay CPU p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seed, 1,600 steps | 11/14 | 7/14 | 2/4 | 1/7 | 3.91 ms |
+| Expanded, 1,600 steps | 9/14 | 2/14 | 2/4 | 0/7 | 4.66 ms |
+
+On the held-out flights alone, both runs alerted on one of three blocked clips. The seed run alerted on one of four clear clips, and the expanded run alerted on zero. The expanded checkpoint also gave a confirmed ground alert on the calibrated blocker in trial 05, a training flight. Neither checkpoint had a confirmed alert at trial 13 frame 154. The expanded checkpoint did not alert in the preceding three seconds. The seed checkpoint gave transient alerts early in the approach, and none of the four manually marked bases had a corresponding predicted base.
+
+On the original held-out frames, the expanded checkpoint predicted a base for all seven matched boxes with a visible ground-contact label. The median error for those seven points was 18 pixels on the 640 × 370 frames. The seed checkpoint predicted one base among nine such matches. The expanded labels helped the model return more base points at this training budget. The original labels still gave more box matches, especially on the simulated green poles.
+
+Both checkpoints remain replay experiments. For the next iteration, label short approaches in training flights with visible pole bases and review confusing background objects. Evaluate obstacle alerts and false alerts on fresh whole flights before adding the detector to camera preview.
