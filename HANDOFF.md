@@ -48,9 +48,11 @@ This replay command gives the existing pilot-agreement metrics and uses the olde
 
 At 400 steps and a 0.25 cutoff, the seed model matched 6/14 original poles and the expanded model matched 0/14. Both improved at 1,600 steps. On the full diagnostic replay, they both alerted on 2/4 blocked clips. The seed alerted on 1/7 clear clips and the expanded run alerted on 0/7. Neither alerted at the missed trial 13 frame. Lowering the 400-step expanded model's cutoff to 0.10 triggered there on background clutter. [Training and replay results](CLEARANCE_RESULTS.md#seed-versus-expanded-detector-training)
 
-## Next offline step
+## Whole-flight replay and next step
 
-Label short approach sequences in training flights where the pole base is visible, and add examples of background objects that generated false boxes. Keep trial 13 for diagnosis. Compare the trained detector and blue/red cue on fresh whole flights before choosing a detector for camera preview. Once the receiver is available, check detection lead time and the full 50 ms loop budget in preview before testing powered flight.
+The approach labeling pass added 24 reviewed frames, bringing the CNN training set to 77 images. `pole_flight_replay.py` reads a local list of reviewed windows, replays each flight in order, and reports which windows had a confirmed alert. On four pole-detector holdout flights, all candidates alerted in 5/5 visually blocked windows. The approach model gave alerts in 2/6 clear windows, compared with 1/6 for the earlier models and the color cue. Trial 13 frame 154 remained a miss. The focused labels, checkpoints, and replay window list are local. [Results and replay commands](CLEARANCE_RESULTS.md#focused-approach-training-and-whole-flight-replay)
+
+The next offline test is whether estimated pole bases and a short track distinguish a pole in the forward path from a side pole whose box overlaps it. Use the reviewed clear gaps in trials 32 and 38 and the clipped-base approach in trial 13 for diagnosis. Before choosing a revised alert for camera preview, test it on additional reviewed footage. Once the receiver is available, use preview to measure the full loop timing before testing powered flight.
 
 ## Action worksheet reference
 
