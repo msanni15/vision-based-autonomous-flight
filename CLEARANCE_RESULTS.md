@@ -138,4 +138,33 @@ On the held-out flights alone, both runs alerted on one of three blocked clips. 
 
 On the original held-out frames, the expanded checkpoint predicted a base for all seven matched boxes with a visible ground-contact label. The median error for those seven points was 18 pixels on the 640 × 370 frames. The seed checkpoint predicted one base among nine such matches. The expanded labels helped the model return more base points at this training budget. The original labels still gave more box matches, especially on the simulated green poles.
 
-Both checkpoints remain replay experiments. For the next iteration, label short approaches in training flights with visible pole bases and review confusing background objects. Evaluate obstacle alerts and false alerts on fresh whole flights before adding the detector to camera preview.
+Both checkpoints remain replay experiments. The following comparison added labels from approaches with visible pole bases and used a separate set of reviewed flights. [Whole-flight results](#focused-approach-training-and-whole-flight-replay)
+
+## Focused approach training and whole-flight replay
+
+Reviewed three frames before the first sustained steering segment in each of six training flights, plus one exit frame from each flight. The approach frames were approximately 0.85, 0.45, and 0.05 seconds before the steering segment. The exit frames contain netting, guards, and video interference. Grounding DINO proposed 93 boxes. Review kept 70 and added three missed poles, with 46 approximate base marks and five verified pole-free frames. The merged training set has **77 images, 201 boxes, and 120 base marks**. The staff images, review decisions, labels, and evaluation windows are local under `il_dataset/approach_review/`.
+
+Trained the same grayscale CNN for 1,600 steps at the same settings and a 0.25 replay cutoff. Replayed all 1,454 frames in trials 04, 26, 32, and 38, which were all held out from pole-detector training. The first three were in the imitation policy's staff training split. Marked five visually blocked windows and six visually clear windows before looking at detector output. The 352 reviewed frames include clear gaps with visible side poles as well as pole-free finishes. The replay processes the whole stream and scores only those windows. A confirmed alert requires two consecutive image-region hits within 150 ms.
+
+| Candidate | Blocked windows with an alert | Blocked windows still alerting at the end | Clear windows with an alert | Replay CPU p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Blue/red masks | 5/5 | 4/5 | 1/6 | 1.82 ms |
+| Seed CNN, 11 training images | 5/5 | 4/5 | 1/6 | 4.09 ms |
+| Expanded CNN, 53 training images | 5/5 | 3/5 | 1/6 | 3.96 ms |
+| Approach CNN, 77 training images | 5/5 | 4/5 | 2/6 | 3.74 ms |
+
+The approach CNN first alerted 616 ms before the end of the blocked trial 38 window. The seed alerted 108 ms before the end and the 53-image checkpoint alerted on the final frame. The blue/red cue alerted 670 ms before the end. Every candidate also alerted briefly in a visually open gap in trial 32, where a side pole and video interference overlap the image region. The approach CNN's extra clear-window alert in trial 38 came from the tall box around a pole to the right of the gap grazing the center region. The review measures visual alerts and their timing relative to each window's end. Physical clearance and flight success require separate tests.
+
+On the older diagnostic set, the approach CNN improved from 9/14 to 10/14 original box matches and from 2/14 to 4/14 simulated green matches versus the 53-image checkpoint. Image alerts improved from 2/4 to 3/4 blocked clips and increased from 0/7 to 1/7 clear clips. Trial 13 frame 154 remained a miss. The approach CNN boxed the blocker in three of four earlier manually marked frames, but returned no base for those boxes. Its early alerts dropped out before the reviewed frame. A box touching the image corridor is too coarse to decide whether a pole sits in the forward path.
+
+Use a base-aware forward alert as the next offline comparison. Check the trial 32 and trial 38 clear-gap failures alongside trial 13. Use the fixed image cue as a reference and validate any revised alert on additional independently reviewed footage before using it for steering.
+
+Run the full-flight replay with a local reviewed window list. Each row specifies integer `trial`, `first_frame`, and `last_frame` values, and `review` of `blocked` or `clear`. Review windows must be disjoint within a flight. Run without `--checkpoint` for blue/red masks and supply a checkpoint for a CNN. Reports include sampled and alerting frame counts, the first alert in each reviewed window, and whether the alert persists through its last recorded frame.
+
+```sh
+python image_pole_detector.py --labels il_dataset/approach_review/reviewed_train.json \
+  --steps 1600 --output staff_pole_detector_approach_1600.pt
+python pole_flight_replay.py --windows il_dataset/approach_review/holdout_windows.json \
+  --checkpoint staff_pole_detector_approach_1600.pt \
+  --out il_dataset/approach_review/holdout_approach.json
+```
