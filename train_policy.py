@@ -1,4 +1,4 @@
-"""Train a camera-only Crazyflie policy on the 38 staff demonstrations."""
+"""Train a camera-only Crazyflie policy on the staff demonstrations and our own."""
 
 import argparse
 import json
@@ -15,7 +15,67 @@ from dataloader import create_dataloaders
 from frame_history import with_frame_history
 
 IMAGE_SIZE = (72, 128)
-ARCHITECTURES = ("small-cnn", "mobilenet-v3-small")
+ARCHITECTURES = ("small-cnn", "mobilenet-v3-small", "mobilenet-v3-small-spatial")
+# Trials 1-38 are the staff recordings; anything above is ours.
+LAST_STAFF_TRIAL = 38
+# The eight staff flights held out by every run recorded in TRAINING.md, so a
+# staff-only run still reproduces those numbers.
+STAFF_VAL_TRIALS = (1, 13, 14, 23, 24, 29, 36, 38)
+OUR_VAL_FRACTION = 0.2
+
+
+def parse_trials(spec):
+    """'1-38,41,50-55' -> [1, ..., 38, 41, 50, ..., 55]."""
+    numbers = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part.lstrip("-"):
+            low, high = part.split("-", 1)
+            numbers.update(range(int(low), int(high) + 1))
+        else:
+            numbers.add(int(part))
+    return sorted(numbers)
+
+
+def available_trials(data_dir):
+    """Trial numbers under data_dir that have both logs."""
+    found = []
+    for path in sorted(Path(data_dir).iterdir()):
+        if not (path.is_dir() and path.name.startswith("trial_")):
+            continue
+        if all((path / name).is_file() for name in ("data_log.json", "metadata.json")):
+            found.append(int(path.name.split("_")[1]))
+    return found
+
+
+def choose_split(data_dir, trials_spec, val_spec, seed):
+    """Pick the training and validation trials, holding out whole flights."""
+    found = available_trials(data_dir)
+    if not found:
+        raise SystemExit(f"No trials with data_log.json and metadata.json in {data_dir}")
+    trials = parse_trials(trials_spec) if trials_spec else found
+    missing = sorted(set(trials) - set(found))
+    if missing:
+        raise SystemExit(f"Requested trials are not in {data_dir}: {missing}")
+    trials = sorted(set(trials))
+
+    if val_spec:
+        val_trials = sorted(set(parse_trials(val_spec)) & set(trials))
+        if not val_trials:
+            raise SystemExit(f"None of --val-trials {val_spec} are in the selected trials")
+    else:
+        val_trials = [n for n in trials if n in STAFF_VAL_TRIALS]
+        ours = [n for n in trials if n > LAST_STAFF_TRIAL]
+        if ours:
+            count = max(1, round(OUR_VAL_FRACTION * len(ours)))
+            val_trials += sorted(random.Random(seed).sample(ours, count))
+        val_trials = sorted(val_trials)
+    train_trials = sorted(set(trials) - set(val_trials))
+    if not train_trials or not val_trials:
+        raise SystemExit(f"Empty split: train={train_trials}, val={val_trials}")
+    return train_trials, val_trials
 
 
 class CameraPolicy(nn.Sequential):
@@ -35,9 +95,51 @@ class CameraPolicy(nn.Sequential):
         )
 
 
+class ColumnHead(nn.Module):
+    """Keep WHERE the obstacle is.
+
+    MobileNet ends with AdaptiveAvgPool2d(1): the 576x5x8 feature map becomes one
+    vector per channel, so the head knows what is in view but not where. Steering
+    is a question about position. This averages over image ROWS only, so each
+    horizontal position keeps its own features, then reads a left-to-right
+    profile of the scene.
+    """
+
+    def __init__(self, channels, num_actions, width=64, columns=8):
+        super().__init__()
+        self.reduce = nn.Sequential(nn.Conv1d(channels, width, 3, padding=1), nn.Hardswish())
+        self.pool = nn.AdaptiveAvgPool1d(columns)     # fixed size for any input width
+        self.out = nn.Linear(width * columns, num_actions)
+
+    def forward(self, features):                      # [B, C, H, W]
+        profile = features.mean(dim=2)                # average rows -> [B, C, W]
+        return self.out(self.pool(self.reduce(profile)).flatten(1))
+
+
+class ColumnPolicy(nn.Module):
+    """MobileNetV3-Small features + a spatially aware steering head.
+
+    Exposes .features and .classifier so the existing freeze/fine-tune schedule
+    in main() works unchanged.
+    """
+
+    def __init__(self, num_actions, pretrained=True):
+        super().__init__()
+        weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1 if pretrained else None
+        backbone = mobilenet_v3_small(weights=weights)
+        self.features = backbone.features
+        self.classifier = nn.Sequential(
+            ColumnHead(backbone.classifier[0].in_features, num_actions))
+
+    def forward(self, x):
+        return self.classifier(self.features(x))
+
+
 def build_policy(architecture, num_actions, num_frames=1, pretrained=False):
     if architecture == "small-cnn" and not pretrained:
         return CameraPolicy(num_actions, num_frames=num_frames)
+    if architecture == "mobilenet-v3-small-spatial" and num_frames == 1:
+        return ColumnPolicy(num_actions, pretrained=pretrained)
     if architecture != "mobilenet-v3-small" or num_frames != 1:
         raise ValueError(f"Unsupported policy configuration: {architecture}, {num_frames} frames")
     weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1 if pretrained else None
@@ -153,21 +255,14 @@ def main(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.threads)
     device = torch.device(args.device)
-    staff = list(range(1, 39))
-    missing = [n for n in staff if any(
-        not (args.data / f"trial_{n:02d}" / name).is_file()
-        for name in ("data_log.json", "metadata.json")
-    )]
-    if missing:
-        raise SystemExit(f"Staff trials missing logs or metadata: {missing}")
-
-    shuffled = staff.copy()
-    random.Random(args.seed).shuffle(shuffled)
-    train_trials, val_trials = sorted(shuffled[8:]), sorted(shuffled[:8])
+    train_trials, val_trials = choose_split(args.data, args.trials, args.val_trials, args.seed)
+    print(f"Training on {len(train_trials)} trials {train_trials}")
+    print(f"Validating on {len(val_trials)} whole trials {val_trials}")
     train_loader, val_loader = create_dataloaders(
         args.data, train_trials=train_trials, val_trials=val_trials,
         batch_size=args.batch_size, image_size=tuple(args.image_size), num_workers=args.workers,
-        normalize_states=False,
+        normalize_states=False, color_aug=args.color_aug, trim_preroll=args.trim_preroll,
+        merge_sideways=args.merge_sideways, frame_stride=args.frame_stride,
     )
     if args.onset_weight > 1:
         train_loader = onset_weighted_loader(train_loader, args.onset_weight, args.seed)
@@ -261,6 +356,10 @@ def main(args):
                 "direction_loss_weight": args.direction_loss_weight,
                 "architecture": args.architecture, "pretrained": args.pretrained,
                 "freeze_epochs": args.freeze_epochs,
+                "data_options": {"color_aug": args.color_aug,
+                                 "merge_sideways": args.merge_sideways,
+                                 "trim_preroll": args.trim_preroll,
+                                 "frame_stride": args.frame_stride},
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -275,6 +374,20 @@ if __name__ == "__main__":
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--trials", help="Trials to use, e.g. 1-65 or 1-38,45 (default: every trial in --data)")
+    parser.add_argument("--val-trials", help="Whole trials to hold out, e.g. 39-65 "
+                                             "(default: the eight staff holdouts plus 20%% of ours)")
+    parser.add_argument("--color-aug", choices=("course", "strong"), default="course",
+                        help="Training-only colour augmentation. 'strong' widens the jitter and "
+                             "adds random grayscale for the colour and lighting flights")
+    parser.add_argument("--frame-stride", type=int, default=1,
+                        help="Train on every Nth frame. At 20 Hz neighbouring frames are near "
+                             "duplicates, so N=2 roughly halves epoch time")
+    parser.add_argument("--merge-sideways", action="store_true",
+                        help="Relabel pure sideways slides as forward diagonals: a slide makes "
+                             "no progress along X, which is what demo day scores")
+    parser.add_argument("--trim-preroll", action="store_true",
+                        help="Drop the pure-sideways line-up run at the start of a demo")
     parser.add_argument("--architecture", choices=ARCHITECTURES, default="small-cnn")
     parser.add_argument("--pretrained", action="store_true",
                         help="Initialize MobileNetV3-Small with ImageNet weights")
@@ -290,8 +403,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.architecture == "mobilenet-v3-small" and args.frame_history:
         parser.error("MobileNetV3-Small takes a single RGB frame")
-    if args.pretrained and args.architecture != "mobilenet-v3-small":
-        parser.error("--pretrained requires --architecture mobilenet-v3-small")
+    if args.pretrained and not args.architecture.startswith("mobilenet-v3-small"):
+        parser.error("--pretrained requires a mobilenet-v3-small architecture")
     if args.freeze_epochs is None:
         args.freeze_epochs = 1 if args.pretrained else 0
     if not 0 <= args.freeze_epochs <= args.epochs or (args.freeze_epochs and not args.pretrained):
