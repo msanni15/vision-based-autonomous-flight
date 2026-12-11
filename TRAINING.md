@@ -207,3 +207,215 @@ Training used the Mac GPU with `--device mps --workers 2`. Epoch 5 selected Mobi
 MobileNet made more first steering matches and one extra opposite first choice. On the worksheet it still went forward on the same blocked row, trial 13 frame 154. Six MobileNet choices were outside the manually marked command sets. Leave these unknown until the clips establish whether the alternatives have clearance. The small CNN remains the comparison for flight-preview work.
 
 Training loss fell from 1.370 to 0.839, and the final epoch had the strongest mean recall of the run. A longer fine-tune is worth comparing on a fresh whole-flight validation split, with a larger action review focused on blocked approaches. Both models reloaded on CPU and reproduced their saved confusion matrices. The timing used reconstructed receiver frames and excludes live camera capture and radio communication.
+
+---
+
+# Our own demonstrations and the 87-flight dataset
+
+Everything above this line was measured on the 38 staff flights with eight held out. Everything below uses the dataset after our own flights were added, and a different, harder validation split. Numbers across the line are not comparable.
+
+## Our own demonstrations
+
+The dataset grew from the 38 staff flights to **87 flights** by adding our own recordings. Trials 39–65 are the first 27 we flew, on a pink pole layout. Trials 66–87 are 22 of the next 23, on a layout that mixes pink and blue poles in the same course. One recording was dropped: `trial_33` of the raw folder ran 288 frames over 15.7 s with a forward extent of 0.00 m, so it carries no steering information at all. `tools/dud.py` finds flights like it.
+
+Both batches record at `crop_top=110`, matching every staff flight, and `audit_demonstrations.py` reports no missing images. The second batch is noticeably cleaner than the first, because we fixed a habit between them:
+
+| Measure | Staff 1–38 | Ours 39–65 | Ours 66–87 |
+| --- | ---: | ---: | ---: |
+| Pre-roll frames (sideways before any forward command) | 2.0% | 4.4% | 0.7% |
+| Pure sideways frames | — | 8.9% | 1.1% |
+| Forward extent, median | 3.09 m | 2.77 m | 2.97 m |
+| Hover frames | — | 1.0% | 2.8% |
+| Timing gaps over 100 ms | 44 | — | 2 |
+
+Pre-roll is the first second or two of some flights where the pilot slides sideways to line up before pressing forward. Those frames teach the policy to answer a centered view with a sideways command, which is exactly the behavior we do not want in the air. Rather than delete the flights, `train_policy.py --trim-preroll` drops the leading pure-sideways frames at load time, so the rest of each flight still counts.
+
+### What the demonstrations still do not cover
+
+`tools/coverage.py` measures where the demonstrations actually went:
+
+| Measure | Staff 1–38 | Ours 39–65 | Ours 66–87 | All 87 |
+| --- | ---: | ---: | ---: | ---: |
+| Lateral position, 5th–95th percentile | −0.69 to +0.53 m | −0.69 to +0.63 m | −0.79 to +0.34 m | −0.70 to +0.50 m |
+| Frames beyond \|y\| > 0.6 m | 11.4% | 13.4% | 9.0% | 11.4% |
+| Start offset, median | 0.06 m | 0.05 m | 0.09 m | 0.06 m |
+| Flights starting off-center by over 0.3 m | 2/38 | 5/27 | 0/22 | **7/87** |
+| Centerline crossings, median | 0 | 0 | 1 | **0** |
+| Flights that never cross the centerline | 22/38 | 14/27 | 11/22 | **47/87** |
+| Forward extent, median | 3.09 m | 2.77 m | 2.97 m | 2.98 m |
+
+A crossing counts only when the drone commits past ±0.08 m on the far side, so jitter around the centerline is not counted.
+
+The last two rows are the important ones. **47 of 87 flights never cross the centerline at all**, and only 7 of 87 start off-center by more than 0.3 m. Over half the dataset picks a side at the start and holds it to the end. Nobody threads a gap between two poles, and almost nobody begins from an off-center position. That is a **data coverage** gap, not a labeling problem: the policy cannot learn a maneuver that appears nowhere in the demonstrations, and the first time the drone finds itself off-center it will be in a state the training data never showed it. That is **distribution shift** in its plainest form.
+
+The fix is new demonstrations rather than new code: layouts that force a pass through the middle, and starts deliberately offset to the left and right of the course.
+
+### Where the steering actually comes from
+
+`tools/strategy.py` cross-references `staff_onset_review.csv`, which labels what was visible at each moment the pilot began steering:
+
+| Scene at steering onset | Count |
+| --- | ---: |
+| Ambiguous | 16 |
+| Goal or boundary | 15 |
+| Pole ahead | 14 |
+
+Only about a third of all steering is obstacle avoidance. Another third is the pilot aiming at the goal or pulling away from the edge of the room — behavior that `landing_marker.py` already handles geometrically, without the network. This argues for scoring the policy on avoidance and letting the geometric code own the goal, instead of asking one network to learn both from the same six labels.
+
+### Pilot and hardware bias
+
+Antonia reported pressing right repeatedly to stop the drone drifting left. `tools/drift.py` and `tools/taps.py` checked whether that left a mark in the data:
+
+| Measure | Staff | Ours |
+| --- | ---: | ---: |
+| Mean lateral velocity achieved by a right command | −0.146 m/s | −0.115 m/s |
+| Mean lateral velocity achieved by a left command | +0.137 m/s | +0.126 m/s |
+| Mean lateral velocity during steady forward flight | — | −0.005 m/s |
+| Left / right command share | — | 52.7 / 47.3 |
+| Steer ratio | 0.81 | 0.98 |
+| Single-frame right taps | 12 (0.24%) | 36 (1.25%) |
+
+There is no net drift to correct: lateral velocity during steady forward flight is −0.005 m/s, effectively zero. The 36 short right taps follow motion already heading the same way, so they are the pilot re-pressing a key rather than fighting a pull. `tools/tilt.py` found roll of −0.07° and pitch of −0.16°, and `tools/camtilt.py` estimated camera-mount tilt at 0.0° median from the images themselves, against +1.0° for the staff flights. Our demonstrations are better balanced than the staff's, and nothing here needs correcting in software. If the drone does pull left in the air, that is a bench problem — trim and propellers — not a dataset problem.
+
+### A relabel we measured and rejected
+
+One proposal was to relabel frames where the pilot released forward for a frame or two mid-maneuver, filling the gap so the sequence reads as continuous forward motion. `tools/gapmeasure.py` measured the reach first: at a gap of 2 frames it would rewrite 25 labels (0.32% of the dataset) and at 3 frames, 73 (0.94%). Too small to move any metric, so the patch was dropped. Measuring the blast radius before writing the code took less time than the code would have.
+
+## Changes to the training code
+
+### Trial selection is no longer hardcoded
+
+`train_policy.py` used to contain `staff = list(range(1, 39))` and raised `SystemExit` if any of those 38 trials was missing. It also silently ignored every trial numbered above 38, so adding our own flights to `il_dataset/` had no effect at all. That block is gone. The script now scans the dataset for what is actually present and accepts:
+
+```sh
+--trials 1-87          # which flights to use
+--val-trials 39-87     # which to hold out, as whole flights
+```
+
+Validation splits by whole flight, never by frame. Frames 50 ms apart are nearly identical, so a frame-level split lets the model see almost every validation image during training and reports an accuracy that means nothing.
+
+### Hover is masked at flight time
+
+The dataset contains an all-zero command, hover. A policy that predicts hover in the air simply stops, which scores zero course coverage. `fly_policy.py` now finds every all-zero entry in the checkpoint's action set, sets its logit to `-inf` before the argmax, and prints a notice at startup so the masking is never silent. `--allow-hover` turns it off for debugging.
+
+### Stronger color augmentation
+
+Demo day includes one flight with a different pole color, so the policy must not key on hue. `--color-aug strong` replaces the course jitter with `ColorJitter(brightness=0.5, contrast=0.5, saturation=0.5, hue=0.5)` plus `RandomGrayscale(p=0.2)`. A full hue rotation makes pole color meaningless and forces the network onto shape and position.
+
+It costs about **5× the training time per epoch** — roughly 70 s against 15 s on this laptop at `--frame-stride 2`. The cost is CPU-side image transformation, not GPU work.
+
+### Frame stride
+
+`--frame-stride N` keeps every Nth frame. At 20 Hz, consecutive frames are nearly duplicates, so `--frame-stride 2` halves the epoch time while losing little information. Use it for comparisons and drop it for the final model.
+
+### Merging the sideways commands
+
+`tools/coverage.py` found 2,682 frames across the 87 flights, **9.9% of all flight time**, where the command was pure sideways with no forward component. That is about 26.8 m of travel the drone never made, and on demo day coverage along X is the score.
+
+The share falls sharply across the three batches — 14.9% of staff frames, 8.9% of trials 39–65, and 1.0% of trials 66–87 — because we stopped sidestepping between batches. The merge therefore matters most for the staff flights, which are still 47% of the dataset.
+
+`--merge-sideways` relabels `[0, ±0.2]` as `[0.2, ±0.2]`, turning six classes into four. Sidestepping becomes a diagonal, so the drone keeps moving down the course while avoiding. The diagonal classes grow from 13.1% to 18.5% and 11.7% to 16.4%, which also makes the class weighting less extreme.
+
+### A spatial head
+
+This is the one architectural change. MobileNetV3-Small ends with global average pooling, which collapses the whole feature map to one number per channel. That throws away **where** in the image something is — and for steering, position is the entire signal. A pole on the left and a pole on the right produce nearly the same pooled vector but demand opposite commands.
+
+`--architecture mobilenet-v3-small-spatial` keeps the horizontal axis:
+
+```python
+class ColumnHead(nn.Module):
+    def __init__(self, channels, num_actions, width=64, columns=8):
+        super().__init__()
+        self.reduce = nn.Sequential(nn.Conv1d(channels, width, 3, padding=1), nn.Hardswish())
+        self.pool = nn.AdaptiveAvgPool1d(columns)
+        self.out = nn.Linear(width * columns, num_actions)
+
+    def forward(self, features):          # [B, C, H, W]
+        profile = features.mean(dim=2)    # average rows only -> [B, C, W]
+        return self.out(self.pool(self.reduce(profile)).flatten(1))
+```
+
+It averages over image rows but not columns, leaving a horizontal profile of the scene, then pools that to 8 columns and reads off a command. The network sees obstacle-on-the-left as a different input from obstacle-on-the-right. It exposes `.features` and `.classifier` so the existing freeze-then-finetune schedule and optimizer work unchanged.
+
+### A bug that voided the first color test
+
+The first course-versus-strong comparison returned **byte-identical** metrics for both runs: accuracy 0.509, balanced accuracy 0.337, same best epoch. The cause was in `dataloader.py`, where the dataset built its transform as `_image_transform(self.image_size, augment)` and dropped the `color_aug` argument, so every run used the course jitter regardless of the flag.
+
+Two consequences are worth recording. The first comparison was void, and its "strong wins" conclusion meant nothing. And `policy_all.pt` was trained with **course** augmentation despite its label.
+
+The fix passes the argument through, and four checks confirm it:
+
+- course and strong now differ under the same seed, mean absolute pixel difference 0.8482
+- course and course are identical under the same seed
+- the no-augment validation path is identical whichever flag is set
+
+The lesson is the one worth keeping: when an A/B test returns identical numbers, suspect the harness before believing the result.
+
+## Whole-flight comparison on 87 trials
+
+All runs below use ImageNet MobileNetV3-Small at 144 × 256, `--trim-preroll`, `--frame-stride 2`, 10 epochs, with 18 whole flights held out. The held-out set mixes staff blue flights with our pink and mixed-color ones, so it is considerably harder than the eight staff flights used for every earlier number in this file. Figures from different splits are not comparable.
+
+### Choosing the color augmentation
+
+Trained on staff flights 1–38 and validated on all 49 of ours, this isolates transfer from blue poles to pink and mixed ones.
+
+| Augmentation | Accuracy | Balanced accuracy | Seconds per epoch |
+| --- | ---: | ---: | ---: |
+| course | 0.505 | **0.283** | 15 |
+| strong | 0.505 | 0.234 | 70 |
+
+Course augmentation wins, and the margin is not small. A full hue rotation destroys pole color, which turns out to carry real signal rather than being a shortcut to suppress, and it costs about five times the training time to do it. All later runs use course augmentation.
+
+This reverses the earlier result in this repo's history. That earlier comparison was invalid: a dropped argument meant both arms ran course augmentation, so the two runs returned identical metrics and the "strong wins" reading was noise.
+
+### The three candidates
+
+Direction accuracy — did the policy pick left, straight, or right correctly — is the column to read. Plain accuracy and balanced accuracy both depend on the class count, so they cannot compare a six-class model against a four-class one. Figures at forward penalty 0.
+
+| Model | Classes | Accuracy | Balanced acc. | **Direction acc.** | Steer recall | False steer | Best epoch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cmp_baseline.pt` | 6 | 0.605 | 0.373 | **0.649** | 0.515 | 0.277 | 9 |
+| `cmp_merged.pt` | 4 | 0.633 | 0.416 | 0.642 | 0.464 | 0.259 | 7 |
+| `cmp_spatial.pt` | 6 | 0.577 | 0.364 | 0.623 | 0.549 | 0.336 | 3 |
+
+**Always flying straight scores 0.643 on this split** — 3,730 of 5,798 held-out frames carry no lateral command. Read against that line, the honest summary is that none of the three policies has learned to steer. The baseline beats a brick by 0.006, the merged model ties it, and the spatial head loses to it.
+
+### The spatial head did not work
+
+The reasoning behind it still looks right: MobileNet's global average pooling collapses the feature map to one number per channel, discarding where in the frame an obstacle sits, which is the whole signal for steering. The measurement does not support it.
+
+| Class | Baseline | Spatial head |
+| --- | ---: | ---: |
+| forward-right | 0.470 | **0.548** |
+| forward-left | 0.502 | **0.570** |
+| forward | **0.725** | 0.668 |
+| slide-right | **0.324** | 0.247 |
+| slide-left | **0.216** | 0.153 |
+
+The two diagonal classes improved by exactly the predicted mechanism, and everything else got worse. The fair comparison holds the false-steer rate fixed, because the penalty sweep can buy steering recall at will: at a false-steer rate of about 0.337, the baseline reaches 0.563 steering recall against the spatial head's 0.549. The baseline is better at equal cost.
+
+One detail argues against discarding the idea. The spatial head peaked at **epoch 3** and degraded over the remaining seven, while the baseline was still improving at epoch 10. The head adds a `Linear(512, 6)` over 8 columns on roughly 20,000 training frames, so overfitting is the more likely explanation than a wrong inductive bias. If it is revisited, fewer columns, dropout before the output, or weight decay on the head are the things to try — not a larger head.
+
+### What this says about where to work
+
+Architecture is not the bottleneck. Three different heads all land within 0.03 of flying straight, which is the signature of a dataset that does not contain the behavior being asked for. `tools/coverage.py` locates it precisely: across all 87 flights the median number of centerline crossings is **zero**, and almost no flight starts off-center. The policy is being asked to learn gap-threading and recovery from demonstrations that contain neither.
+
+The ranked next steps are therefore about data, not models:
+
+1. **Record forced-middle layouts.** Place poles so the only route through is between them. This is the single missing behavior.
+2. **Record off-center starts**, deliberately offset left and right, so the policy has seen the states it will actually drift into — the direct remedy for distribution shift.
+3. **Train the winner for longer.** Every model here stopped at 10 epochs with `--frame-stride 2`, and the baseline was still improving when it ran out. Drop the stride and give it 25–30 epochs before judging it.
+4. **Then DAgger.** Fly the policy, record the pilot's corrections in the states it actually reaches, and retrain. This is the textbook fix for the coverage gap, and it needs the drone flying first.
+
+### Inference latency
+
+Measured on CPU, single frame, 60 runs after warmup. The control loop runs at 20 Hz, so the budget is 50 ms.
+
+| Model | Median | p95 |
+| --- | ---: | ---: |
+| `policy_all.pt` | 28.2 ms | 31.2 ms |
+| `cmp_baseline.pt` | 28.2 ms | 28.4 ms |
+| `cmp_merged.pt` | 27.9 ms | 28.5 ms |
+| `cmp_spatial.pt` | 27.3 ms | 27.5 ms |
+
+All four fit, with room for capture and radio. The spatial head is marginally the fastest, since it replaces the pooled classifier with a narrower one. Latency is not a reason to choose between them.

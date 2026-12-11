@@ -54,8 +54,12 @@ ACTION_KEYS = ['vx', 'vy', 'vz', 'yaw_rate']
 MIRROR_STATE = np.array([1, -1, 1, 1, -1, 1, -1, 1, -1], dtype=np.float32)  # y, vy, roll, yaw
 MIRROR_ACTION = np.array([1, -1, 1, -1], dtype=np.float32)                  # vy, yaw_rate
 
+COLOR_AUGMENTATIONS = ('course', 'strong')
 
-def _image_transform(image_size, augment=False):
+
+def _image_transform(image_size, augment=False, color_aug='course'):
+    if color_aug not in COLOR_AUGMENTATIONS:
+        raise ValueError(f"color_aug must be one of {COLOR_AUGMENTATIONS}, got {color_aug!r}")
     tf = [transforms.ToPILImage(), transforms.Resize(image_size)]
     if augment:
         # Small shifts / zoom / roll: the camera's mounting angle differs between
@@ -63,7 +67,16 @@ def _image_transform(image_size, augment=False):
         # fights overfitting to the exact framing of the training trials.
         # Symmetric, so it doesn't interfere with the left-right mirroring.
         tf.append(transforms.RandomAffine(degrees=3, translate=(0.05, 0.08), scale=(0.95, 1.08)))
-        tf.append(transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3, hue=0.05))
+        if color_aug == 'strong':
+            # Two of the four demo-day flights change the obstacle colour or the
+            # lighting, and hue=0.05 only ever shows the model blue poles. Widening
+            # the jitter and dropping colour entirely 20% of the time pushes the
+            # policy towards pole SHAPE. Training only: preprocess_frame() below
+            # never augments, so flight-time preprocessing is unchanged.
+            tf.append(transforms.ColorJitter(brightness=0.5, contrast=0.5, saturation=0.5, hue=0.5))
+            tf.append(transforms.RandomGrayscale(p=0.2))
+        else:
+            tf.append(transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3, hue=0.05))
     tf += [transforms.ToTensor(), transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)]
     return transforms.Compose(tf)
 
@@ -134,6 +147,10 @@ class CrazyflieILDataset(Dataset):
         normalize_states: bool = True,
         normalize_actions: bool = False,
         augment: bool = False,
+        color_aug: str = 'course',
+        merge_sideways: bool = False,
+        frame_stride: int = 1,
+        trim_preroll: bool = False,
         trim_idle: bool = True,
         crop_top: Optional[int] = None,
         stats: Optional[Dict] = None,
@@ -148,6 +165,11 @@ class CrazyflieILDataset(Dataset):
             normalize_states: Standardize the state vector
             normalize_actions: Standardize the continuous action vector
             augment: Color jitter + label-consistent mirroring (training only)
+            color_aug: 'course' (the original hue=0.05 jitter) or 'strong'
+                       (wide jitter + random grayscale) for the demo-day
+                       colour and lighting flights. Only used when augment=True.
+            trim_preroll: Also drop a pure-sideways "get into position" run at
+                       the start of a trial, before the first forward command.
             trim_idle: Drop the zero-action frames before the first and after
                        the last command of each trial
             crop_top: Rows removed from the top of the raw 480-row frame.
@@ -165,6 +187,10 @@ class CrazyflieILDataset(Dataset):
         self.normalize_states = normalize_states
         self.normalize_actions = normalize_actions
         self.augment = augment
+        self.color_aug = color_aug
+        self.merge_sideways = merge_sideways
+        self.frame_stride = max(1, int(frame_stride))
+        self.trim_preroll = trim_preroll
         self.trim_idle = trim_idle
         if stats is not None:
             if crop_top is not None and crop_top != stats['crop_top']:
@@ -177,6 +203,11 @@ class CrazyflieILDataset(Dataset):
         self.trials = []
         self.samples = []
         self._load_trials(trial_numbers)
+        if self.frame_stride > 1:
+            # Frames arrive at 20 Hz, so neighbours are nearly the same picture.
+            # Keeping every Nth cuts the JPEG decoding that dominates epoch time,
+            # for little information loss. Whole trials are still kept together.
+            self.samples = self.samples[::self.frame_stride]
 
         if stats is None:
             stats = self._compute_stats()
@@ -192,7 +223,7 @@ class CrazyflieILDataset(Dataset):
                 raise ValueError(f"trial {self.trials[t]['trial_number']}: action {a} is not in the "
                                  f"training action set {self.action_set}")
 
-        self.transform = _image_transform(self.image_size, augment)
+        self.transform = _image_transform(self.image_size, augment, color_aug)
 
         if verbose:
             print(f"Dataset: {len(self.trials)} trials {[t['trial_number'] for t in self.trials]}, "
@@ -243,6 +274,27 @@ class CrazyflieILDataset(Dataset):
                 return None
             start, end = moving[0], moving[-1] + 1
             self.n_trimmed += len(data_log) - (end - start)
+        if self.trim_preroll:
+            # Some of our own demos begin with 1-3 s of pure sideways motion while
+            # the pilot lines the drone up. Those frames pair the start-area view
+            # with a sideways command, which teaches the policy to slide sideways
+            # instead of flying forward - and demo day scores forward progress.
+            first = start
+            while (first < end and data_log[first]['action'][0] == 0
+                   and data_log[first]['action'][1] != 0):
+                first += 1
+            if first < end:
+                self.n_trimmed += first - start
+                start = first
+        if self.merge_sideways:
+            # A pure sideways slide makes NO forward progress, and demo day scores
+            # progress along X. Relabel 'slide left/right' as 'forward-left/right':
+            # same steering decision, but the drone keeps advancing while it dodges.
+            # Applied after the trims above, which look for the original labels.
+            speed = max((e['action'][0] for e in data_log), default=0.2) or 0.2
+            for entry in data_log[start:end]:
+                if entry['action'][0] == 0 and entry['action'][1] != 0:
+                    entry['action'] = [speed, entry['action'][1]] + list(entry['action'][2:])
 
         return {
             'trial_dir': trial_dir,
@@ -350,6 +402,10 @@ def create_dataloaders(
     val_fraction: float = 0.2,
     seed: int = 0,
     trim_idle: bool = True,
+    color_aug: str = 'course',
+    merge_sideways: bool = False,
+    frame_stride: int = 1,
+    trim_preroll: bool = False,
     crop_top: Optional[int] = None,
 ) -> Tuple[DataLoader, DataLoader]:
     """
@@ -369,14 +425,16 @@ def create_dataloaders(
         print(f"Auto-split: train trials {train_trials}, val trials {val_trials}")
 
     common = dict(data_dir=data_dir, image_size=image_size, normalize_states=normalize_states,
-                  normalize_actions=normalize_actions, trim_idle=trim_idle, crop_top=crop_top)
+                  normalize_actions=normalize_actions, trim_idle=trim_idle,
+                  trim_preroll=trim_preroll, merge_sideways=merge_sideways,
+                  frame_stride=frame_stride, crop_top=crop_top)
     # Action set from every trial in both splits, so validation can't contain
     # an action the classifier has no output for.
     all_actions = [CrazyflieILDataset(trial_numbers=trials, verbose=False, **common).all_actions()
                    for trials in (train_trials, val_trials)]
     action_set = build_action_set(np.concatenate(all_actions))
     train_dataset = CrazyflieILDataset(trial_numbers=train_trials, augment=True,
-                                       action_set=action_set, **common)
+                                       color_aug=color_aug, action_set=action_set, **common)
     val_dataset = CrazyflieILDataset(trial_numbers=val_trials, augment=False,
                                      stats=train_dataset.get_stats(), **common)
 
