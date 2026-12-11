@@ -74,12 +74,19 @@ class CameraFeed:
 
 
 class Policy:
-    def __init__(self, path):
+    def __init__(self, path, allow_hover=False):
         saved = torch.load(path, map_location="cpu", weights_only=True)
         self.stats = saved["stats"]
         self.offsets = saved.get("frame_offsets", (0,))
         self.model = restore_policy(saved)
         self.actions = [tuple(action) for action in self.stats["action_set"]]
+        # Demo day scores how far along X we get before a collision, so hovering
+        # earns nothing: never let the policy choose it. The class stays in the
+        # model (it is in the training labels); it is only removed at decision time.
+        self.blocked = () if allow_hover else tuple(
+            i for i, action in enumerate(self.actions) if not any(action))
+        if self.blocked:
+            print(f"Hover is blocked: {[self.actions[i] for i in self.blocked]}", flush=True)
 
     @torch.inference_mode()
     def command(self, history):
@@ -87,6 +94,8 @@ class Policy:
         inputs = [preprocess_frame(frame, self.stats["crop_top"], tuple(self.stats["image_size"]))
                   for frame in frames]
         logits = self.model(torch.cat(inputs, dim=1))
+        for index in self.blocked:
+            logits[:, index] = float("-inf")
         return self.actions[logits.argmax(dim=1).item()]
 
 
@@ -193,6 +202,8 @@ def main():
     parser.add_argument("--camera", type=int, required=True)
     parser.add_argument("--checkpoint", type=Path, default=Path("staff_policy.pt"))
     parser.add_argument("--seconds", type=float, default=30.0)
+    parser.add_argument("--allow-hover", action="store_true",
+                        help="Let the policy command hover (scores zero progress; off by default)")
     parser.add_argument("--fly", action="store_true", help="Arm and fly the Crazyflie")
     parser.add_argument("--group", type=int, help="Crazyflie radio channel")
     parser.add_argument("--min-forward", type=float, help="Measured travel before accepting the goal")
@@ -208,7 +219,7 @@ def main():
         parser.error("--fly requires a radio group and measured limits 0 <= min-forward < max-forward")
 
     torch.set_num_threads(2)
-    policy = Policy(args.checkpoint)
+    policy = Policy(args.checkpoint, allow_hover=args.allow_hover)
     with CameraFeed(args.camera) as camera:
         camera.wait_ready()
         if args.fly:

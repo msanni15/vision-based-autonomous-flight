@@ -2,13 +2,34 @@
 
 ## Where we are
 
-The goal is to fly the Crazyflie through the indoor pole course using its forward camera to steer, then land at the white tape square. Either side is acceptable when there is enough room to pass. The vision code runs on the laptop, which sends movement commands over the radio.
+The goal is to fly the Crazyflie through the indoor pole course using its forward camera to steer, then land at the white tape square. Either side of a pole is acceptable when there is enough room to pass. The vision code runs on the laptop, which sends movement commands over the radio.
 
-We have a working offline training and replay pipeline. The baseline is a small three-layer CNN trained by behavior cloning on 30 staff flights, with eight more reserved for validation. It takes one 72 × 128 RGB frame and predicts one of six commands. It uses weighted cross-entropy and the course loader's preprocessing and augmentation. We plan to collect our own demos later.
+**Nothing has flown under policy control yet.** Everything below is offline: training, replay, and scoring against recorded flights. Live flight is the next milestone and the one that matters.
 
-The original CNN matches the pilot's exact command on **56.2%** of validation frames. On the filled eight-row action worksheet, the larger CNN made five explicitly acceptable choices and the ImageNet MobileNet made one. Both went straight on the same approach where forward was marked blocked, trial 13 frame 154. The pole base is clipped in that frame, so earlier frames matter when estimating clearance. The worksheet measures whether a particular command had room. [Training and worksheet results](TRAINING.md#imagenet-transfer-learning) · [Clearance replay](CLEARANCE_RESULTS.md)
+### The dataset
 
-The current work is an offline comparison of pole detectors. Blue/red masks matched **11 of 14** labeled poles, and Grounding DINO Tiny matched **12 of 14** on both original frames and simulated green variants. DINO took about **1.26 seconds per image** at the median on this laptop. We used it to propose boxes for review. The steering and marker code supports camera preview, and powered flight and landing still need live verification. [Detector comparison](CLEARANCE_RESULTS.md#pretrained-object-detectors)
+`il_dataset/` holds **87 flights**: staff trials 1–38 on blue poles, our trials 39–65 on pink, and our trials 66–87 on a layout mixing both colors. About 27,100 frames once idle time at each end is trimmed — 26,500 as the training loader counts them, which trims slightly more aggressively. All recorded at `crop_top=110`, no missing images. `audit_demonstrations.py` regenerates [DATASET_REPORT.md](DATASET_REPORT.md).
+
+Note that `il_dataset/` and every `*.pt` checkpoint are listed in `.gitignore`, so **they are not in this repo**. Only the code and these documents are. Any result not written down here is lost when a machine is wiped — which is why the numbers below are in the documents rather than only in the checkpoints.
+
+### Where the policy stands
+
+The best models reach about **0.65 direction accuracy** — did they choose left, straight, or right correctly — on 18 held-out whole flights. Always flying straight scores **0.643** on that same split.
+
+That gap is the honest summary of the project: the policy is barely better than a brick. It is not an architecture problem. A plain MobileNet head, a four-class merged head, and a spatial column head all land within 0.03 of each other and of the straight-line baseline. [Full comparison](TRAINING.md#the-three-candidates)
+
+The reason is visible in the demonstrations. **47 of 87 flights never cross the centerline at all**, and only 7 of 87 start off-center by more than 0.3 m: over half the dataset picks a side at the start and holds it to the end. Nobody ever threads a gap between two poles, and almost nobody starts off-center. The policy is being asked for a maneuver that appears nowhere in its training data, and the first time the drone drifts off-center it is in a state no demonstration covers. That is **distribution shift**, and no amount of network design fixes it. [Coverage measurements](TRAINING.md#what-the-demonstrations-still-do-not-cover)
+
+### What to do next, in order
+
+1. **Record forced-middle layouts.** Place poles so the only route through is between them. This is the one missing behavior and the highest-value hour available.
+2. **Record off-center starts**, offset deliberately left and right.
+3. **Train the winner properly.** Every comparison model stopped at 10 epochs with `--frame-stride 2` and the baseline was still improving at epoch 10. Drop the stride, give it 25–30 epochs.
+4. **Bench-check the drone** before trusting any flight result. The pilot reported a leftward pull; `tools/drift.py` found no net drift in the data (−0.005 m/s during steady forward flight), so if the pull is real it is trim or propellers, not the dataset.
+5. **Then DAgger**: fly the policy, record the pilot's corrections in the states it actually reaches, retrain. Needs the drone flying first.
+6. **Four or five slides** for demo day.
+
+Scoring on demo day is the percentage of the course covered along X before a collision, averaged over the best three of four flights — two nominal, one with changed lighting, one with a different pole color. Coverage along X is why `--merge-sideways` exists: `tools/coverage.py` found 2,682 frames across the 87 flights, 9.9% of all flight time, where the pilot sidestepped without advancing, which is about 26.8 m of course never travelled.
 
 ## Get the baseline running
 
@@ -22,6 +43,32 @@ python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt
 ```
 
 This replay command gives the existing pilot-agreement metrics and uses the older scene-only CSV. For course concepts and demo-day scoring, see [COURSE_REFERENCES.md](COURSE_REFERENCES.md).
+
+### Training on the full 87-flight dataset
+
+`train_policy.py` no longer hardcodes trials 1–38; it scans `il_dataset/` for what is present. To reproduce the current best model and score it:
+
+```sh
+conda activate mae345-il
+python train_policy.py --trials 1-87 --trim-preroll --pretrained \
+    --architecture mobilenet-v3-small --image-size 144 256 \
+    --color-aug course --device mps --workers 4 --epochs 25 \
+    --output policy.pt
+python tools/recall_tools.py policy.pt
+```
+
+Useful flags, all documented in [TRAINING.md](TRAINING.md#changes-to-the-training-code):
+
+| Flag | What it does |
+| --- | --- |
+| `--trials 1-87` / `--val-trials 39-87` | Which flights to train and hold out. Validation always splits by whole flight, never by frame — frames 50 ms apart are near-duplicates, so a frame-level split reports a meaningless accuracy. |
+| `--trim-preroll` | Drops the leading sideways frames where the pilot lined up before pressing forward. Use it always. |
+| `--merge-sideways` | Relabels pure sideways as a diagonal, six classes to four, so the drone keeps advancing while it avoids. |
+| `--color-aug strong` | Heavier jitter plus random grayscale. **Measured worse** than `course` and five times slower per epoch; kept for the record, not recommended. |
+| `--frame-stride 2` | Keeps every other frame, roughly halving epoch time. For quick comparisons only — drop it for a final model. |
+| `--architecture mobilenet-v3-small-spatial` | Column-pooling head that preserves horizontal position. **Measured worse** than the plain head and overfits by epoch 3. |
+
+`fly_policy.py` masks the hover command at flight time, since a policy that predicts hover simply stops and scores zero coverage. It prints a notice at startup so the masking is never silent; `--allow-hover` disables it for debugging.
 
 ## Reproduce the DINO label comparison
 
