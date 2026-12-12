@@ -1,5 +1,7 @@
 # Crazyflie project handoff
 
+**Start here if you are picking this up: [NEXT_STEPS.md](NEXT_STEPS.md).**
+
 ## Where we are
 
 The goal is to fly the Crazyflie through the indoor pole course using its forward camera to steer, then land at the white tape square. Either side of a pole is acceptable when there is enough room to pass. The vision code runs on the laptop, which sends movement commands over the radio.
@@ -49,7 +51,7 @@ The reason is visible in the demonstrations. **47 of 87 flights never cross the 
 
 1. **Record forced-middle layouts.** Place poles so the only route through is between them. This is the one missing behavior and the highest-value hour available.
 2. **Record off-center starts**, offset deliberately left and right.
-3. **Train the winner properly.** Every comparison model stopped at 10 epochs with `--frame-stride 2` and the baseline was still improving at epoch 10. Drop the stride, give it 25–30 epochs.
+3. **Retrain after recording, for about 6 epochs.** Not 25: both models peak at epoch 4–6 on full frames and overfit after. The earlier reading that they were "still improving at epoch 10" was an artifact of `--frame-stride 2` halving the gradient steps per epoch. [Measurement](TRAINING.md#longer-training-does-not-help)
 4. **Bench-check the drone** before trusting any flight result. The pilot reported a leftward pull; `tools/drift.py` found no net drift in the data (−0.005 m/s during steady forward flight), so if the pull is real it is trim or propellers, not the dataset.
 5. **Then DAgger**: fly the policy, record the pilot's corrections in the states it actually reaches, retrain. Needs the drone flying first.
 6. **Four or five slides** for demo day.
@@ -77,7 +79,7 @@ This replay command gives the existing pilot-agreement metrics and uses the olde
 conda activate mae345-il
 python train_policy.py --trials 1-87 --trim-preroll --pretrained \
     --architecture mobilenet-v3-small --image-size 144 256 \
-    --color-aug course --device mps --workers 4 --epochs 25 \
+    --color-aug course --device mps --workers 4 --epochs 8 \
     --output policy.pt
 python tools/recall_tools.py policy.pt
 ```
