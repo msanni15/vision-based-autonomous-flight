@@ -1,0 +1,38 @@
+### plain (no recolour augmentation)
+Sat Dec 12 14:50:33 EST 2026
+steps=100 loss=4.290
+steps=200 loss=2.304
+steps=300 loss=2.077
+steps=400 loss=1.611
+steps=500 loss=1.475
+steps=600 loss=1.147
+steps=700 loss=1.049
+steps=800 loss=0.884
+steps=900 loss=1.062
+steps=1000 loss=0.780
+steps=1100 loss=0.657
+steps=1200 loss=0.551
+steps=1300 loss=0.438
+steps=1400 loss=0.363
+steps=1500 loss=0.434
+steps=1600 loss=0.353
+### recolour-augmented (for the changed-pole-colour flight)
+Sat Dec 12 14:55:12 EST 2026
+steps=100 loss=4.178
+steps=200 loss=2.616
+steps=300 loss=2.292
+steps=400 loss=2.337
+steps=500 loss=2.077
+steps=600 loss=1.526
+steps=700 loss=1.502
+steps=800 loss=1.421
+steps=900 loss=1.606
+steps=1000 loss=1.252
+steps=1100 loss=1.116
+steps=1200 loss=0.962
+steps=1300 loss=0.690
+steps=1400 loss=0.683
+steps=1500 loss=0.720
+steps=1600 loss=0.596
+### DONE
+Sat Dec 12 15:00:13 EST 2026

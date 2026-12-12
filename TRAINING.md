@@ -419,3 +419,144 @@ Measured on CPU, single frame, 60 runs after warmup. The control loop runs at 20
 | `cmp_spatial.pt` | 27.3 ms | 27.5 ms |
 
 All four fit, with room for capture and radio. The spatial head is marginally the fastest, since it replaces the pooled classifier with a narrower one. Latency is not a reason to choose between them.
+
+## Longer training does not help
+
+The 10-epoch comparison above used `--frame-stride 2`, and the baseline's best
+epoch was 9 of 10, which looked like a model still improving. It was not. Re-run
+on every frame with a 25-epoch budget:
+
+| Model | Epochs | Frames | Best epoch | Accuracy | Balanced acc. |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 6-class | 10 | every 2nd | 9 | 0.593 | 0.409 |
+| 6-class | 25 | all | **6** | 0.600 | 0.391 |
+| merged | 10 | every 2nd | 7 | 0.621 | 0.470 |
+| merged | 25 | all | **4** | 0.641 | **0.486** |
+
+Both peak at epoch 4–6 and overfit for the remaining twenty. The two settings
+agree once you count gradient steps instead of epochs: halving the frames per
+epoch halves the steps per epoch, so 10 strided epochs is about 5 full ones, and
+that is where both peak. The apparent "still improving at epoch 10" was an
+artifact of the stride.
+
+**Train for about 6 epochs on full frames.** Anything beyond that is spent
+memorising. `train_policy.py` only writes the checkpoint when balanced accuracy
+sets a new best, so a longer run wastes time but never produces a worse file.
+
+## Recovering the pole detector
+
+The trained detector weights were gitignored and lost with the machine that made
+them. They were rebuilt from `pole_labels/train.json`, which was committed --
+28 annotations over 11 images:
+
+```sh
+python image_pole_detector.py --steps 1600 --output pole_detector_1600.pt
+python tools/eval_detector.py pole_detector_1600.pt
+```
+
+Scored on the 5 held-out images in `pole_labels/validation.json`:
+
+| Detector | Normal | Hue +60° | Hue +120° |
+| --- | ---: | ---: | ---: |
+| `pole_detector_1600.pt` | **10/14 (+3)** | 10/14 (+4) | 10/14 (+5) |
+| `pole_detector_recolor_1600.pt` | 11/14 (+8) | 10/14 (+9) | 10/14 (+7) |
+
+Matched labelled poles, with spurious detections in brackets. This reproduces
+the 11-of-14 figure in [CLEARANCE_RESULTS.md](CLEARANCE_RESULTS.md), so the
+recovery is faithful.
+
+Use the plain one. It matches one fewer pole but raises a third as many false
+alarms, and for a proximity gate a false pole means stopping for nothing.
+
+`--recolor-aug` turned out to be pointless here, which is worth recording so
+nobody tries it again: the plain detector scores 10/14 at every hue shift,
+completely flat, because it converts to grayscale before doing anything. It is
+already colour-blind. Varying the hue and then discarding colour only adds noise
+to training. The demo-day flight with differently coloured poles needs no
+special handling for this detector.
+
+## Choosing the command at flight time
+
+Three options in `fly_policy.py`, all off by default, none of which change the
+network. They change what is done with its output.
+
+| Flag | What it does |
+| --- | --- |
+| `--forward-penalty P` | Subtracts P from the straight-ahead logits. Going straight is the majority class so the model under-steers; this trades a higher false-steer rate for catching more real turns. Sweep it with `tools/recall_tools.py` and read the value off the table. |
+| `--smooth N` | Majority vote over the last N decisions, breaking ties toward the newest. Stops the command flickering left/right on a borderline view. At N=5 a sustained turn takes 3 frames (0.15 s) to win the vote, about 3 cm of travel. |
+| `--max-sideways N` | Allows at most N consecutive frames of sliding sideways without advancing, then forces the matching forward diagonal. Keeps the policy able to stop short of a pole without letting it stall at zero progress, which is a real failure: `trial_33` of our own recordings ran 15.7 s and covered 0.00 m. |
+
+The smoothing window and the sideways counter both reset whenever the video
+drops out, so stale votes from before a signal gap cannot decide the first
+command after it.
+
+### Sliding sideways is not pole avoidance
+
+`--max-sideways` was built on the assumption that a pure sideways command means
+the pilot stopping short of a pole. Cross-referencing `staff_onset_review.csv`,
+which labels what was visible at each steering onset, says otherwise:
+
+| Scene at onset | Onsets | A pure slide appears within 1 s |
+| --- | ---: | ---: |
+| `goal_or_boundary` | 15 | **107%** |
+| `pole_ahead` | 14 | 57% |
+| `ambiguous` | 16 | 50% |
+
+Sliding is most associated with the goal and the room's edges -- lining up --
+and least with a pole ahead. Over 100% means more than one slide per onset.
+
+So the sideways class mostly encodes goal-seeking, which `landing_marker.py`
+already handles geometrically without the network. The argument that six classes
+are worth keeping because they let the policy stop before a pole is much weaker
+than it looks. The sample is small (45 onsets, and onsets rather than every
+slide), but it is the only evidence available.
+
+The better lever for not colliding is steering *earlier*, not stopping later,
+which is what `--forward-penalty` buys.
+
+## The two candidates to fly
+
+Both trained on all 87 trials, all frames, course augmentation, `--trim-preroll`,
+scored on the same 18 held-out whole flights. At forward penalty 0:
+
+| Model | Classes | Accuracy | **Direction acc.** | Steer recall | False steer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `policy_25ep.pt` | 6 | 0.614 | 0.656 | 0.487 | 0.250 |
+| `policy_25ep_merged.pt` | 4 (3 in flight) | **0.650** | **0.660** | **0.497** | 0.250 |
+
+Always flying straight scores **0.643**. Both beat it, by 0.013 and 0.017.
+
+The merged model is now better on every measure, where at 10 epochs the two were
+tied. It is the one to fly. In the air it has exactly three commands, because
+hover is masked: forward-left, forward, forward-right. Every one of them
+advances, so it cannot stall.
+
+### Picking the forward penalty
+
+`tools/recall_tools.py` sweeps it. For `policy_25ep_merged.pt`:
+
+| Penalty | Direction acc. | Steer recall | False steer |
+| ---: | ---: | ---: | ---: |
+| 0.00 | **0.660** | 0.497 | 0.250 |
+| 0.25 | 0.642 | 0.546 | 0.305 |
+| 0.50 | 0.615 | 0.580 | 0.366 |
+| 1.00 | 0.547 | 0.634 | 0.501 |
+
+Direction accuracy falls as the penalty rises, so on the offline score, zero
+wins. That is not the right reading for demo day. The score is distance along X
+before a collision, with no time limit, so the two errors cost very differently:
+a missed turn ends the run, while an extra turn on a merged model is still a
+forward diagonal that keeps making progress.
+
+Start at **0.25**: it catches 55% of real turns against 50%, and its extra
+steers all still advance. Raise it if the drone clips poles, lower it if it
+wanders. This is a dial to tune in flight, not from this table.
+
+### The ceiling is still the data
+
+Four architectures, two class sets, two training budgets, and everything lands
+within 0.02 of flying straight. Nothing in the modelling has moved it. 47 of 87
+flights never cross the centreline and only 7 start off-centre, so the policy is
+being asked for a manoeuvre its training data does not contain. Forced-middle
+layouts, off-centre starts, and DAgger rounds with `fly_dagger.py` are where the
+next real gain is.

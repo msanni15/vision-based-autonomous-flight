@@ -1,7 +1,7 @@
 """Preview a Crazyflie policy and its white-marker landing signal, or fly it."""
 
 import argparse
-from collections import deque
+from collections import Counter, deque
 from math import isfinite
 from pathlib import Path
 from threading import Event, Thread
@@ -74,7 +74,8 @@ class CameraFeed:
 
 
 class Policy:
-    def __init__(self, path, allow_hover=False):
+    def __init__(self, path, allow_hover=False, forward_penalty=0.0, smooth=1,
+                 max_sideways=0):
         saved = torch.load(path, map_location="cpu", weights_only=True)
         self.stats = saved["stats"]
         self.offsets = saved.get("frame_offsets", (0,))
@@ -88,6 +89,68 @@ class Policy:
         if self.blocked:
             print(f"Hover is blocked: {[self.actions[i] for i in self.blocked]}", flush=True)
 
+        # Going straight is the majority class, so the model under-steers. Taking
+        # the forward logits down trades a higher false-steer rate for catching
+        # more real turns; a missed turn ends the run, an extra one usually does
+        # not. tools/recall_tools.py sweeps this offline to pick a value.
+        self.forward_penalty = float(forward_penalty)
+        self.forward = tuple(i for i, a in enumerate(self.actions) if a[0] != 0 and a[1] == 0)
+        if self.forward_penalty and self.forward:
+            print(f"Forward penalty {self.forward_penalty} on "
+                  f"{[self.actions[i] for i in self.forward]}", flush=True)
+        elif self.forward_penalty:
+            print("Forward penalty set but this checkpoint has no straight-ahead command",
+                  flush=True)
+
+        # One frame per 50 ms means a borderline view can flip the choice every
+        # frame. A majority vote over the last N decisions stops the drone
+        # flickering left-right without adding much lag.
+        self.smooth = max(1, int(smooth))
+        self.recent = deque(maxlen=self.smooth)
+        if self.smooth > 1:
+            print(f"Smoothing over the last {self.smooth} decisions "
+                  f"({self.smooth * PERIOD:.2f} s)", flush=True)
+        # Sliding sideways without advancing is a real manoeuvre -- the pilot
+        # does it to stop short of a pole -- so the class is worth keeping. What
+        # is not worth keeping is sliding forever: trial_33 of our own recordings
+        # ran 15.7 s and covered 0.00 m, which on demo day scores nothing. This
+        # allows the stop, then forces a forward component once it has gone on
+        # too long, by swapping in the diagonal with the same lateral direction.
+        self.max_sideways = max(0, int(max_sideways))
+        self.diagonal = {}
+        for i, a in enumerate(self.actions):
+            if a[0] == 0 and a[1] != 0:
+                match = next((j for j, b in enumerate(self.actions)
+                              if b[0] > 0 and b[1] == a[1]), None)
+                if match is not None:
+                    self.diagonal[i] = match
+        if self.max_sideways and self.diagonal:
+            print(f"Sideways is capped at {self.max_sideways} frames "
+                  f"({self.max_sideways * PERIOD:.2f} s), then forced to a diagonal",
+                  flush=True)
+        elif self.max_sideways:
+            print("Sideways cap set but this checkpoint has no pure-sideways command "
+                  "to cap (already merged?)", flush=True)
+        self._sideways_run = 0
+
+        self.last_raw = None        # argmax with no penalty and no smoothing
+        self.last_adjusted = None   # after the penalty, before smoothing
+        self.last_forced = False    # True when the sideways cap changed the command
+
+    def reset(self):
+        """Drop the smoothing history; call this whenever the video cuts out."""
+        self.recent.clear()
+        self._sideways_run = 0
+
+    def _vote(self):
+        """Most frequent of the recent choices, breaking ties toward the newest."""
+        counts = Counter(self.recent)
+        best = max(counts.values())
+        for index in reversed(self.recent):
+            if counts[index] == best:
+                return index
+        return self.recent[-1]
+
     @torch.inference_mode()
     def command(self, history):
         frames = [history[max(0, len(history) - offset - 1)] for offset in self.offsets]
@@ -96,7 +159,26 @@ class Policy:
         logits = self.model(torch.cat(inputs, dim=1))
         for index in self.blocked:
             logits[:, index] = float("-inf")
-        return self.actions[logits.argmax(dim=1).item()]
+        self.last_raw = self.actions[logits.argmax(dim=1).item()]
+
+        if self.forward_penalty:
+            for index in self.forward:
+                logits[:, index] -= self.forward_penalty
+        adjusted = logits.argmax(dim=1).item()
+        self.last_adjusted = self.actions[adjusted]
+
+        self.recent.append(adjusted)
+        choice = self._vote()
+
+        self.last_forced = False
+        if choice in self.diagonal:
+            self._sideways_run += 1
+            if self.max_sideways and self._sideways_run > self.max_sideways:
+                choice = self.diagonal[choice]
+                self.last_forced = True
+        else:
+            self._sideways_run = 0
+        return self.actions[choice]
 
 
 def navigate(camera, policy, seconds, send_motion, progress=None, min_forward=0.0, max_forward=None):
@@ -123,6 +205,7 @@ def navigate(camera, policy, seconds, send_motion, progress=None, min_forward=0.
         if latest is None or age > FRAME_EXPIRY:
             send_motion(STOP)
             history.clear()
+            policy.reset()
         elif latest[0] != frame_seen:
             frame_seen, raw = latest
             if traveled is None or traveled >= min_forward:
@@ -204,6 +287,17 @@ def main():
     parser.add_argument("--seconds", type=float, default=30.0)
     parser.add_argument("--allow-hover", action="store_true",
                         help="Let the policy command hover (scores zero progress; off by default)")
+    parser.add_argument("--forward-penalty", type=float, default=0.0,
+                        help="Subtract this from the straight-ahead logits so the policy steers "
+                             "more readily; sweep it offline with tools/recall_tools.py (default 0)")
+    parser.add_argument("--smooth", type=int, default=1,
+                        help="Majority vote over the last N decisions, to stop left/right "
+                             "flickering (default 1, meaning no smoothing)")
+    parser.add_argument("--max-sideways", type=int, default=0,
+                        help="Allow at most N consecutive frames of sliding sideways without "
+                             "advancing, then force the matching forward diagonal. Lets the "
+                             "policy stop short of a pole without stalling at zero progress "
+                             "(default 0, meaning no cap)")
     parser.add_argument("--fly", action="store_true", help="Arm and fly the Crazyflie")
     parser.add_argument("--group", type=int, help="Crazyflie radio channel")
     parser.add_argument("--min-forward", type=float, help="Measured travel before accepting the goal")
@@ -211,6 +305,12 @@ def main():
     args = parser.parse_args()
     if not isfinite(args.seconds) or args.seconds <= 0:
         parser.error("--seconds must be finite and positive")
+    if not isfinite(args.forward_penalty) or args.forward_penalty < 0:
+        parser.error("--forward-penalty must be finite and not negative")
+    if args.smooth < 1:
+        parser.error("--smooth must be at least 1")
+    if args.max_sideways < 0:
+        parser.error("--max-sideways must not be negative")
     if args.fly and (
         args.group is None or not 0 <= args.group <= 125
         or any(value is None or not isfinite(value) for value in (args.min_forward, args.max_forward))
@@ -219,20 +319,35 @@ def main():
         parser.error("--fly requires a radio group and measured limits 0 <= min-forward < max-forward")
 
     torch.set_num_threads(2)
-    policy = Policy(args.checkpoint, allow_hover=args.allow_hover)
+    policy = Policy(args.checkpoint, allow_hover=args.allow_hover,
+                    forward_penalty=args.forward_penalty, smooth=args.smooth,
+                    max_sideways=args.max_sideways)
     with CameraFeed(args.camera) as camera:
         camera.wait_ready()
         if args.fly:
             fly(camera, policy, args)
         else:
             print("Camera preview. No radio connection.", flush=True)
-            last_command = None
+            last_line = None
 
             def preview(action):
-                nonlocal last_command
-                if action != last_command:
-                    print(f"Suggested command: {action}", flush=True)
-                    last_command = action
+                nonlocal last_line
+                # raw = plain argmax; adjusted = after the forward penalty;
+                # action = what the smoothing vote actually settled on.
+                line = f"raw {policy.last_raw}"
+                if policy.forward_penalty:
+                    line += f"  ->  penalised {policy.last_adjusted}"
+                if policy.smooth > 1:
+                    line += f"  ->  smoothed {action}"
+                if policy.last_forced:
+                    line += "  ->  SIDEWAYS CAP: forced forward"
+                if not policy.forward_penalty and policy.smooth == 1 and not policy.last_forced:
+                    line = f"command {action}"
+                else:
+                    line += f"   SENDING {action}"
+                if line != last_line:
+                    print(line, flush=True)
+                    last_line = line
 
             reason = navigate(camera, policy, args.seconds, preview)
             print(f"Would land: {reason}", flush=True)
