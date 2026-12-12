@@ -101,12 +101,12 @@ classes: [(0.0, 0.0, 0.0, 0.0), (0.2, -0.2, 0.0, 0.0), (0.2, 0.0, 0.0, 0.0), (0.
 
 fwd penalty  accuracy  bal.acc  dir.acc  steer recall  false steer
 Traceback (most recent call last):
-  File "/private/tmp/claude-501/s/367877332757/scratchpad/recall_tools.py", line 61, in <module>
+  File "tools/recall_tools.py", line 61, in <module>
     evaluate(p)
-  File "/private/tmp/claude-501/s/367877332757/scratchpad/recall_tools.py", line 46, in evaluate
+  File "tools/recall_tools.py", line 46, in evaluate
     dy = np.array([direction(actions[c]) for c in y])
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/claude-501/s/367877332757/scratchpad/recall_tools.py", line 46, in <listcomp>
+  File "tools/recall_tools.py", line 46, in <listcomp>
     dy = np.array([direction(actions[c]) for c in y])
                              ~~~~~~~^^^
 IndexError: list index out of range
