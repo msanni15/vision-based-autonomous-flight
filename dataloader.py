@@ -149,6 +149,7 @@ class CrazyflieILDataset(Dataset):
         augment: bool = False,
         color_aug: str = 'course',
         merge_sideways: bool = False,
+        label_shift: int = 0,
         frame_stride: int = 1,
         trim_preroll: bool = False,
         trim_idle: bool = True,
@@ -189,6 +190,7 @@ class CrazyflieILDataset(Dataset):
         self.augment = augment
         self.color_aug = color_aug
         self.merge_sideways = merge_sideways
+        self.label_shift = max(0, int(label_shift))
         self.frame_stride = max(1, int(frame_stride))
         self.trim_preroll = trim_preroll
         self.trim_idle = trim_idle
@@ -286,6 +288,28 @@ class CrazyflieILDataset(Dataset):
             if first < end:
                 self.n_trimmed += first - start
                 start = first
+        if self.label_shift:
+            # The pilot cannot press a key until after seeing the pole, so the
+            # frames just before a turn already show the obstacle while still
+            # carrying a 'forward' label: the policy is taught "pole ahead ->
+            # go straight" at exactly the moment it should steer. Measured with
+            # pole_detector_1600.pt, a pole is already visible a median of 12
+            # frames (0.6 s) before the key press.
+            #
+            # Give each frame the command from N frames later, so the policy
+            # learns to turn when the pole appears rather than when a finger
+            # reacted. The last N frames have nothing to borrow from, so the
+            # trial ends N frames early. Applied before merge_sideways, so the
+            # merge still sees real commands.
+            shift = self.label_shift
+            if end - start > shift:
+                for k in range(start, end - shift):
+                    entry = dict(data_log[k])
+                    entry['action'] = list(data_log[k + shift]['action'])
+                    data_log[k] = entry
+                self.n_trimmed += shift
+                end -= shift
+
         if self.merge_sideways:
             # A pure sideways slide makes NO forward progress, and demo day scores
             # progress along X. Relabel 'slide left/right' as 'forward-left/right':
@@ -404,6 +428,7 @@ def create_dataloaders(
     trim_idle: bool = True,
     color_aug: str = 'course',
     merge_sideways: bool = False,
+    label_shift: int = 0,
     frame_stride: int = 1,
     trim_preroll: bool = False,
     crop_top: Optional[int] = None,
@@ -433,8 +458,12 @@ def create_dataloaders(
     all_actions = [CrazyflieILDataset(trial_numbers=trials, verbose=False, **common).all_actions()
                    for trials in (train_trials, val_trials)]
     action_set = build_action_set(np.concatenate(all_actions))
+    # label_shift is deliberately NOT in `common`: shifting the validation
+    # labels too would score the model against its own assumption and make the
+    # comparison meaningless. Validation always keeps the pilot's real timing.
     train_dataset = CrazyflieILDataset(trial_numbers=train_trials, augment=True,
-                                       color_aug=color_aug, action_set=action_set, **common)
+                                       color_aug=color_aug, action_set=action_set,
+                                       label_shift=label_shift, **common)
     val_dataset = CrazyflieILDataset(trial_numbers=val_trials, augment=False,
                                      stats=train_dataset.get_stats(), **common)
 

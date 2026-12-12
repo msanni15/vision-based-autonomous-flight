@@ -566,3 +566,92 @@ flights never cross the centreline and only 7 start off-centre, so the policy is
 being asked for a manoeuvre its training data does not contain. Forced-middle
 layouts, off-centre starts, and DAgger rounds with `fly_dagger.py` are where the
 next real gain is.
+
+## Shifting the labels to cover reaction time: tried, no effect
+
+The idea: a pilot cannot press a key until after seeing the pole, so the frames
+just before each turn already show the obstacle while still carrying a
+`forward` label. The policy is taught "pole ahead -> go straight" at exactly the
+moment it should steer. Label each frame with the command from N frames later
+and it should learn to turn when the pole appears.
+
+The premise holds. Running `pole_detector_1600.pt` backwards from each steering
+onset in the held-out staff flights, a tall pole was already visible a median of
+**12 frames (0.60 s)** before the key press, with 22 of 29 onsets having 8 or
+more frames of lead. (Visible is not the same as needing avoidance -- a pole can
+sit in view well before it must be dodged -- so this argues for a small shift,
+not a large one.)
+
+`--label-shift N` is in `dataloader.py` and `train_policy.py`. Validation labels
+are never shifted, whatever the model was trained with; scoring a model against
+its own assumption would make every shift look like a win.
+
+Four models, merged classes, 6 epochs each:
+
+| Shift | Direction acc. | Steer recall | False steer | Onsets matched |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.660 | 0.497 | 0.250 | 57/106 |
+| 2 | **0.669** | 0.459 | **0.214** | 52/106 |
+| 4 | 0.659 | 0.477 | 0.240 | 55/106 |
+| 6 | 0.652 | 0.444 | 0.233 | 48/106 |
+
+**No effect.** 57, 55, 52 and 48 out of 106 are all within about ±5 of each
+other, which is ordinary variation at this sample size; the right reading is
+"the shift does not help", not "shift 0 wins". The mechanism does work -- the
+median lead over the pilot rises cleanly with the shift, +6, +7, +9, +10 -- it
+simply buys nothing. Keep `policy_25ep_merged.pt`.
+
+`--label-shift` stays in the code so the idea is recorded as tested rather than
+untried.
+
+### The measurement was harder to get right than the experiment
+
+Three versions of `tools/onset_check.py` were needed, and the first two would
+have produced confident nonsense. Worth recording, because the same trap caught
+the colour-augmentation test earlier in this file.
+
+**Version 1** counted a match if any single frame in the window pointed the
+pilot's way. At a 25% false-steer rate, a 16-frame window catches one by chance
+roughly three times in four -- and it scored 76/106, almost exactly chance. It
+was measuring coincidence. Fixed by requiring 3 consecutive frames.
+
+**Version 2** added a shuffled control, which reported chance at 9/106 and made
+the model look six times better than noise. But a full permutation breaks up the
+prediction streaks, and since a match needs 3 consecutive frames, that
+understates chance badly. Fixed by rotating each flight's predictions by a
+random offset instead, which keeps the model's real steering rate *and* its
+streaks and destroys only the alignment to the pilot's turns.
+
+**Version 3** gives every model its own control, because a model that steers
+more often scores higher by chance and one shared baseline flatters the
+twitchier one.
+
+With the honest control, at a window of 10 frames before to 15 after:
+
+| Model | Matched | Its own chance | Gap |
+| --- | ---: | ---: | ---: |
+| `policy_25ep_merged.pt` | 66/106 | 46/106 | +20 |
+| `shift_4.pt` | 62/106 | 40/106 | +22 |
+
+On raw counts the unshifted model looks better; on the gap above its own chance
+level the shifted one is marginally ahead. Both differences are noise, but the
+reversal is the reason per-model controls matter.
+
+**What this costs in confidence.** Chance scores 43% here, so the metric is far
+blunter than it first appeared. It separates a real model from noise, but it
+cannot reliably rank models a few points apart -- which is what it was built
+for. An earlier claim in this project, that the policy already commits a median
+of 6 frames before the pilot, does **not** survive: the rotated control shows
+the same +7 lead, so that figure was an artifact of the window.
+
+Two further limits on the onset numbers, both measured:
+
+- The window now extends 15 frames (0.75 s) past the onset. At the original 5
+  frames a model turning 0.3 s late scored the same as one that never turned,
+  which hid the difference between *late* and *never*.
+- **Not every onset is a pole.** Of the 45 validation onsets carrying a scene
+  label in `staff_onset_review.csv`, only **14 are `pole_ahead`** (31%); the
+  rest are goal-or-boundary or ambiguous. Missing those does not cause a
+  collision, so the count of dangerous misses is roughly a third of the raw
+  miss count. 59% of validation onsets come from our own flights, which have no
+  scene labels at all -- labelling those is the obvious way to sharpen this.

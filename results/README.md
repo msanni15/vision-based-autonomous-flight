@@ -10,6 +10,7 @@ curve, which is how the overfitting at epoch 4-6 was spotted.
 | `comparison_10epoch.log` | The corrected colour test, and the baseline / merged comparison at 10 epochs with `--frame-stride 2` |
 | `comparison_spatial.log` | The spatial-head run and the three-way evaluation on matched validation sets |
 | `pole_detector.log` | Both pole detectors rebuilt from `pole_labels/train.json` |
+| `label_shift.log` | The four `--label-shift` models and their comparison. A negative result: no effect. |
 
 Each epoch line is JSON: accuracy, balanced accuracy, majority-class accuracy,
 per-class recall, and the confusion matrix.
