@@ -17,3 +17,4 @@ smoke_test.pt
 __pycache__/
 .DS_Store
 .ipynb_checkpoints/
+shift_*.pt

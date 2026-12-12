@@ -263,6 +263,7 @@ def main(args):
         batch_size=args.batch_size, image_size=tuple(args.image_size), num_workers=args.workers,
         normalize_states=False, color_aug=args.color_aug, trim_preroll=args.trim_preroll,
         merge_sideways=args.merge_sideways, frame_stride=args.frame_stride,
+        label_shift=args.label_shift,
     )
     if args.onset_weight > 1:
         train_loader = onset_weighted_loader(train_loader, args.onset_weight, args.seed)
@@ -359,7 +360,8 @@ def main(args):
                 "data_options": {"color_aug": args.color_aug,
                                  "merge_sideways": args.merge_sideways,
                                  "trim_preroll": args.trim_preroll,
-                                 "frame_stride": args.frame_stride},
+                                 "frame_stride": args.frame_stride,
+                                 "label_shift": args.label_shift},
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -383,6 +385,10 @@ if __name__ == "__main__":
     parser.add_argument("--frame-stride", type=int, default=1,
                         help="Train on every Nth frame. At 20 Hz neighbouring frames are near "
                              "duplicates, so N=2 roughly halves epoch time")
+    parser.add_argument("--label-shift", type=int, default=0,
+                        help="Label each training frame with the command N frames later, to "
+                             "cover the pilot's reaction time. Validation labels are never "
+                             "shifted. Try 2, 4 or 6 (0.1-0.3 s at 20 Hz)")
     parser.add_argument("--merge-sideways", action="store_true",
                         help="Relabel pure sideways slides as forward diagonals: a slide makes "
                              "no progress along X, which is what demo day scores")
