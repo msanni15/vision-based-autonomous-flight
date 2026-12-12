@@ -560,8 +560,8 @@ wanders. This is a dial to tune in flight, not from this table.
 
 ### The ceiling is still the data
 
-Four architectures, two class sets, two training budgets, and everything lands
-within 0.02 of flying straight. Nothing in the modelling has moved it. 47 of 87
+Three heads, two class sets, two training budgets, and everything lands within
+0.02 of flying straight. Nothing in the modelling has moved it. 47 of 87
 flights never cross the centreline and only 7 start off-centre, so the policy is
 being asked for a manoeuvre its training data does not contain. Forced-middle
 layouts, off-centre starts, and DAgger rounds with `fly_dagger.py` are where the

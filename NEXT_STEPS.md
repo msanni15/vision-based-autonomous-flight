@@ -21,8 +21,8 @@ Three things are settled:
 
 - **Training length.** Both models peak at epoch 4–6 and overfit after. Train
   for about 6 epochs on full frames, not 25.
-- **The data is the limit, not the model.** Four architectures, two class sets
-  and two training budgets all land within 0.02 of flying straight.
+- **The data is the limit, not the model.** Three heads, two class sets and two
+  training budgets all land within 0.02 of flying straight.
 - **The flight tools are ready.** `fly_policy.py` has `--forward-penalty`,
   `--smooth` and `--max-sideways`; `fly_dagger.py` records corrections;
   `preflight.py` checks camera, checkpoint, latency, radio and battery.

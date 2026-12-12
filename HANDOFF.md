@@ -47,16 +47,98 @@ That gap is the honest summary of the project: the policy is barely better than 
 
 The reason is visible in the demonstrations. **47 of 87 flights never cross the centerline at all**, and only 7 of 87 start off-center by more than 0.3 m: over half the dataset picks a side at the start and holds it to the end. Nobody ever threads a gap between two poles, and almost nobody starts off-center. The policy is being asked for a maneuver that appears nowhere in its training data, and the first time the drone drifts off-center it is in a state no demonstration covers. That is **distribution shift**, and no amount of network design fixes it. [Coverage measurements](TRAINING.md#what-the-demonstrations-still-do-not-cover)
 
+### What we have done so far
+
+Everything in this list was measured, and the numbers are written up in
+[TRAINING.md](TRAINING.md).
+
+**Data.** Grew the dataset from the 38 staff flights to 87 by flying 49 of our
+own — trials 39–87, across two pole colours. Audited all 87 for missing images,
+crop size, brightness and command mix. Measured what the demonstrations cover
+and, more usefully, what they do not.
+
+**Training code.** `train_policy.py` and `dataloader.py` gained `--trials` and
+`--val-trials` (validation splits by whole flight, never by frame),
+`--trim-preroll`, `--merge-sideways`, `--color-aug`, `--frame-stride` and
+`--label-shift`. Checkpoints now record which of those options built them, so a
+model can no longer be scored against a mismatched label set.
+
+**What worked.** Merging the pure-sideways commands into diagonals — six
+classes to four — so the drone keeps advancing while it avoids. Masking hover at
+flight time. `course` colour augmentation. Training for about six epochs.
+
+**What did not, each rejected on a measurement.** Strong colour augmentation:
+worse than `course`, and five times slower per epoch. The spatial column head:
+worse than the plain head, overfits by epoch 3. Twenty-five epochs: both models
+peak at 4–6. Shifting labels forward to cover the pilot's reaction time: no
+effect, even though the premise held — a pole is visible a median of 12 frames
+before the key press. [The full list](TRAINING.md#the-spatial-head-did-not-work)
+
+We also had to retract one claim. Pure-sideways frames are **not** the pilot
+stopping for a pole; measured against `staff_onset_review.csv` they follow goal
+and boundary adjustments far more often than poles ahead.
+[Why](TRAINING.md#sliding-sideways-is-not-pole-avoidance)
+
+**Perception.** Rebuilt the pole detector from the committed labels after its
+weights were lost, reproducing the original 11 of 14. Found the `--recolor-aug`
+version is worse, not better: the detector converts to grayscale before doing
+anything, so it was already colour-blind and the augmentation only added false
+alarms.
+
+**Flight tools — written and tested offline, never flown.** `preflight.py`
+checks camera, checkpoint, inference latency, radio and battery before you trust
+a flight result. `fly_policy.py` gained `--forward-penalty`, `--smooth` and
+`--max-sideways`. `fly_dagger.py` flies the policy while recording the pilot's
+corrections.
+
 ### What to do next, in order
 
-1. **Record forced-middle layouts.** Place poles so the only route through is between them. This is the one missing behavior and the highest-value hour available.
-2. **Record off-center starts**, offset deliberately left and right.
-3. **Retrain after recording, for about 6 epochs.** Not 25: both models peak at epoch 4–6 on full frames and overfit after. The earlier reading that they were "still improving at epoch 10" was an artifact of `--frame-stride 2` halving the gradient steps per epoch. [Measurement](TRAINING.md#longer-training-does-not-help)
-4. **Bench-check the drone** before trusting any flight result. The pilot reported a leftward pull; `tools/drift.py` found no net drift in the data (−0.005 m/s during steady forward flight), so if the pull is real it is trim or propellers, not the dataset.
-5. **Then DAgger**: fly the policy, record the pilot's corrections in the states it actually reaches, retrain. Needs the drone flying first.
-6. **Four or five slides** for demo day.
+The first two are the whole job now. Offline work has stopped paying: three
+heads, two class sets and two training budgets all land within 0.02 of flying
+straight, which is what you would expect when the limit is the data rather than
+the network.
 
-Scoring on demo day is the percentage of the course covered along X before a collision, averaged over the best three of four flights — two nominal, one with changed lighting, one with a different pole color. Coverage along X is why `--merge-sideways` exists: `tools/coverage.py` found 2,682 frames across the 87 flights, 9.9% of all flight time, where the pilot sidestepped without advancing, which is about 26.8 m of course never travelled.
+1. **Train by flying.** Get the drone in the air under policy control, then make
+   every flight after the first a DAgger flight. `fly_dagger.py` runs the policy
+   and records the pilot's corrections *in the states the drone actually
+   reaches* — not the states a careful pilot chose to put it in. That is the
+   direct fix for the distribution shift described above, and the only way to
+   collect data about the drone's own mistakes. Work up in three stages:
+   `preflight.py`, then a hand-carried preview with the motors off, then a real
+   flight. [Commands](NEXT_STEPS.md#1-fly-it-today-if-possible)
+
+   One catch to know going in: DAgger labels frames where you pressed nothing
+   with the policy's own command, so silence counts as agreement — including in
+   the half second before you react to a mistake. When retraining, prefer the
+   frames marked `"intervention": true` over the whole trial.
+
+2. **Record the demos the dataset is missing.** Four batches of about ten, each
+   closing a gap the tools measured or covering a demo-day condition:
+   forced-middle layouts (nothing in the dataset threads between two poles),
+   off-centre starts (only 7 of 87), lights partly off (no dim flight exists at
+   all), and a third pole colour — the policy has only ever seen blue and pink,
+   and one scored flight changes the colour. Then retrain for about **6
+   epochs**, not 25. [Sizes and reasoning](NEXT_STEPS.md#4-record-the-demos-the-dataset-is-missing)
+   · [Why 6](TRAINING.md#longer-training-does-not-help)
+
+3. **Fly "always forward" once, as the real floor.** The offline gap is 0.660
+   against 0.643, so the honest question is whether the policy beats a brick *in
+   the air*. It is also the most convincing single number available for the
+   slides.
+
+4. **Bench-check the drone.** The pilot reported a leftward pull;
+   `tools/drift.py` found no net drift in the data (−0.005 m/s during steady
+   forward flight), so if the pull is real it is trim or propellers, not
+   something the policy learned.
+
+5. **Rehearse the 20-minute slot**, then four or five slides.
+
+Scoring on demo day is the percentage of the course covered along X before a
+collision, averaged over the best three of four flights — two nominal, one with
+changed lighting, one with a different pole colour. Coverage along X is why
+`--merge-sideways` exists: `tools/coverage.py` found 2,682 frames across the 87
+flights, 9.9% of all flight time, where the pilot sidestepped without advancing.
+That is about 26.8 m of course never travelled.
 
 ## Get the baseline running
 
