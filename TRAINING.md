@@ -475,6 +475,12 @@ already colour-blind. Varying the hue and then discarding colour only adds noise
 to training. The demo-day flight with differently coloured poles needs no
 special handling for this detector.
 
+This says nothing about the policy. `policy_25ep_merged.pt` takes colour input
+and has only ever seen blue poles (staff trials) and pink ones (ours). A green
+or orange course on demo day is genuinely new input to it, and the grayscale
+result above does not transfer. The fix is demonstrations, not augmentation:
+wrap a few poles in coloured paper and record about ten.
+
 ## Choosing the command at flight time
 
 Three options in `fly_policy.py`, all off by default, none of which change the
