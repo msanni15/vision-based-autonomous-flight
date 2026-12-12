@@ -10,7 +10,32 @@ The goal is to fly the Crazyflie through the indoor pole course using its forwar
 
 `il_dataset/` holds **87 flights**: staff trials 1–38 on blue poles, our trials 39–65 on pink, and our trials 66–87 on a layout mixing both colors. About 27,100 frames once idle time at each end is trimmed — 26,500 as the training loader counts them, which trims slightly more aggressively. All recorded at `crop_top=110`, no missing images. `audit_demonstrations.py` regenerates [DATASET_REPORT.md](DATASET_REPORT.md).
 
-Note that `il_dataset/` and every `*.pt` checkpoint are listed in `.gitignore`, so **they are not in this repo**. Only the code and these documents are. Any result not written down here is lost when a machine is wiped — which is why the numbers below are in the documents rather than only in the checkpoints.
+### Getting the dataset
+
+**The trained models are in this repo** — about 6 MB each, so cloning gets you a
+flyable policy with no training. The demonstration images are not: 2.9 GB is far
+past what GitHub accepts, so `il_dataset/` stays in `.gitignore`.
+
+To get the images:
+
+| Trials | Size | Where from |
+| --- | ---: | --- |
+| 1–38 | 1192 MB | The course staff dataset. Download it again from the course materials. |
+| 39–87 | 1902 MB | Ours. Ask Antonia — shared by Drive or a USB drive. |
+
+Unpack both into `il_dataset/` as `trial_01` … `trial_87`. Check it with
+`python audit_demonstrations.py`, which should report 87 trials and 0 missing
+images.
+
+You only need the images to **train** or to **audit**. To fly an existing
+checkpoint, the repo alone is enough.
+
+This split is deliberate, and it is the lesson from losing a machine earlier in
+this project. Anything small and hand-made is committed — the policy and
+detector weights, `pole_labels/*.json`, `staff_onset_review.csv`. Anything large
+is regenerable from those. And every measured result is written into these
+documents rather than living only inside a checkpoint, so a wiped laptop costs
+training time, not knowledge.
 
 ### Where the policy stands
 

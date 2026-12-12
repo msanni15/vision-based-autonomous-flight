@@ -1,8 +1,19 @@
+# The demonstration images are far too large for GitHub (2.9 GB across 87
+# trials). They are shared out of band -- see "Getting the dataset" in
+# HANDOFF.md. Everything needed to RE-CREATE a model from them is tracked.
 il_dataset/
 imitation_data/
+dagger_data/
 *.zip
-*.pt
-*.pth
+
+# Trained weights ARE tracked. They are about 6 MB each, nowhere near
+# GitHub's 100 MB limit, and committing them means a teammate can clone and
+# fly without retraining -- and that losing a laptop costs nothing but the
+# demos. Scratch runs are still ignored: their results live in TRAINING.md,
+# which is the part worth keeping.
+smoke_test.pt
+*.tmp
+
 __pycache__/
 .DS_Store
 .ipynb_checkpoints/
