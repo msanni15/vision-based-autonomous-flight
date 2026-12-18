@@ -20,6 +20,8 @@ from pathlib import Path
 PASS, FAIL, WARN, SKIP = "PASS", "FAIL", "WARN", "SKIP"
 
 RECEIVER_SIZE = (640, 480)       # what the Skydroid receiver delivers
+SATURATION_FLOOR = 10.0   # below this the receiver is showing static, not a picture
+SATURATION_LOW = 25.0     # a real but washed-out picture; the course reads about 70
 DATASET_CROP = 110               # every trial in il_dataset was recorded at this
 LATENCY_BUDGET_MS = 35.0         # of the 50 ms control period, leaving room for capture + radio
 BATTERY_GOOD = 3.8               # volts; a Crazyflie flies poorly below this
@@ -91,22 +93,45 @@ def check_camera(report, index):
                 f"This is probably the Mac's built-in camera; pass the right --camera.")
         report.add(PASS, f"Camera {index} is the receiver", f"{width}x{height}")
 
-        # A receiver with no transmitter shows a frozen or black frame.
+        # An unlocked analog receiver shows grey static: it is neither frozen nor
+        # uniform, so a liveness check alone passes it. Seven flights on
+        # 16 December were flown on static because this check only asked whether
+        # frames were arriving. Colour saturation is the discriminator -- static
+        # has none, the course has plenty.
+        import numpy as np
         first = frame.copy()
         time.sleep(0.3)
-        ok, second = capture.read()
-        if ok and second is not None:
-            import numpy as np
-            if np.array_equal(first, second):
-                report.add(WARN, "Video is live",
-                           "Two frames 0.3 s apart are identical -- the picture may be frozen. "
-                           "Check the drone's camera is powered.")
-            elif float(second.std()) < 5.0:
-                report.add(WARN, "Video is live",
-                           f"Frame is nearly uniform (std {second.std():.1f}) -- lens cap on, "
-                           f"or no signal?")
-            else:
-                report.add(PASS, "Video is live")
+        frames = [first]
+        for _ in range(4):
+            ok, extra = capture.read()
+            if ok and extra is not None:
+                frames.append(extra)
+
+        if len(frames) > 1 and np.array_equal(frames[0], frames[-1]):
+            return report.add(FAIL, "Video is live",
+                              "Two frames 0.3 s apart are identical -- the picture is frozen. "
+                              "Check the drone's camera is powered.")
+
+        saturation = float(np.mean([
+            cv2.cvtColor(f, cv2.COLOR_BGR2HSV)[:, :, 1].mean() for f in frames]))
+        brightness = float(np.mean([f.mean() for f in frames]))
+        detail = f"saturation {saturation:.0f}, brightness {brightness:.0f}"
+
+        if saturation < SATURATION_FLOOR:
+            return report.add(
+                FAIL, "Receiver is showing a picture",
+                f"{detail}. Saturation near zero means grey noise, not an image -- the "
+                f"receiver is not locked to a transmitter. Check the camera on the drone "
+                f"is powered, the channels match, and both antennas are on. "
+                f"The course reads about 70; recorded demos run 97-150 brightness.")
+        if saturation < SATURATION_LOW:
+            report.add(WARN, "Receiver is showing a picture",
+                       f"{detail}. Low for this course -- check the picture looks right.")
+        elif float(np.mean([f.std() for f in frames])) < 5.0:
+            report.add(WARN, "Receiver is showing a picture",
+                       f"{detail}, but nearly uniform -- lens cap on?")
+        else:
+            report.add(PASS, "Receiver is showing a picture", detail)
         return PASS
     finally:
         capture.release()
