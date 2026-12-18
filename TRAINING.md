@@ -567,6 +567,174 @@ being asked for a manoeuvre its training data does not contain. Forced-middle
 layouts, off-centre starts, and DAgger rounds with `fly_dagger.py` are where the
 next real gain is.
 
+## First flights, 16 December
+
+The drone flew the course under policy control for the first time. Twenty
+flights were recorded and are now `il_dataset/trial_88` through `trial_107`.
+Seven earlier flights that evening were flown blind.
+
+### Seven flights on analog static
+
+The Skydroid receiver was delivering frames, at 640x480, at a good rate, with
+no video signal in them -- the black-and-white noise an analog receiver shows
+when it is not locked to a transmitter. Nobody noticed for seven flights,
+because everything *looked* right: the drone took off, flew, and landed near
+the goal.
+
+What gave it away was colour saturation in the recorded frames:
+
+| | brightness | saturation |
+| --- | ---: | ---: |
+| `trial_01` .. `trial_08` (blind) | 27 - 37 | **0.0** |
+| a real frame of the course | 136 | 69 |
+
+Saturation 0.0 means every pixel is grey. There was no image.
+
+It explained everything that had been puzzling us. Across those flights the
+policy chose forward-right 338 times and forward-left once, which looked like a
+left/right bias or a mirrored feed; it is simply what a network outputs when
+every input is the same meaningless noise. It explained why the drone passed
+close to obstacles, and why the white-square landing marker never fired.
+
+**`preflight.py` passed it.** The check verified that frames were *arriving*,
+never that they contained a picture. That is a real hole, it cost most of a lab
+session, and it is the most useful thing we learned all evening: a green check
+that cannot fail for the reason you care about is worse than no check.
+
+### Two other things were wrong at the same time
+
+**macOS Low Power Mode** was throttling inference to 31.8 ms, and the control
+loop was running at **15.7 Hz instead of the designed 20**. Every command was
+held 64 ms instead of 50, so every decision landed a quarter-second late. With
+Low Power Mode off and the laptop on mains, inference is **20.8 ms** and the
+loop runs at 20 Hz.
+
+**`pynput` was receiving no keys**, because the terminal lacked macOS Input
+Monitoring permission. It fails silently. This meant there was no working
+emergency stop and no way to take over, which is why the first flights all
+record `0 corrections`.
+
+### It reads the scene
+
+The clearest evidence is the left/right balance, before and after:
+
+| | forward-left | forward-right |
+| --- | ---: | ---: |
+| 7 flights on static | **0** | 338 |
+| 12 flights with video | **923** | 872 |
+
+A model emitting a fixed bias cannot produce different left/right ratios on
+different flights. With a picture it does, and the ratio tracks where the poles
+actually are.
+
+### The penalty that flew best was not the one the sweep picked
+
+`tools/recall_tools.py` picked `--forward-penalty 0.25` from recorded footage.
+In the air, **0.35** flew better. Worth remembering when quoting offline sweeps.
+
+### The trajectory oscillates
+
+From `trial_24`, using the drone's own logged position:
+
+```
+ 0.0s  x 0.07  y -0.09     2.0s  x 0.48  y -0.17   holding right
+ 3.5s  x 0.82  y +0.01     4.5s  x 1.04  y +0.17   crossed, peak left
+ 7.0s  x 1.59  y -0.03     8.0s  x 1.81  y -0.18   crossed, peak right
+ 9.0s  x 2.03  y +0.03    14.5s  x 3.11  y +0.43   crossed again
+```
+
+**Four centreline crossings in 15 seconds**, amplitude about +/-0.2 m, period
+roughly 4 seconds. It dodges, overshoots, dodges back, overshoots again.
+
+`--smooth` cannot fix this. The majority vote spans 3 frames -- **0.15 s** --
+against a **4-second** oscillation. It operates 27x faster than the problem and
+is invisible to it. The levers are the forward penalty and the demonstrations,
+not smoothing.
+
+### Pilot corrections: what the keys actually do
+
+`Override.command()` **replaces** the command rather than adding to it. Holding
+only `a` gives `(0.0, 0.2, 0, 0)` -- forward velocity drops to zero. The drone
+does not stop dead, because it coasts: measured over 55 correction frames in
+`trial_19`, commanded `vx` was 0 on all of them while actual `vx` was
+**+0.111 m/s**, against +0.178 under policy control.
+
+So a correction intended as "forward *and* left" was commanded as "stop and
+left" and flown as "half speed and left". `--merge-sideways` relabels it
+forward-left, which is closer to both the intent and the physics than the raw
+label -- so merging is right for this data, not wrong.
+
+**Hold `w` together with `a` or `d`.** That records what you mean.
+
+## Retraining on the 20 new flights: four runs
+
+Validation for all four is the original 18 held-out flights **plus 4 of the new
+ones** (89, 93, 101, 106), so the metric can see the new behaviour. These
+numbers are therefore **not** comparable to the 0.660 figures elsewhere in this
+document, which use the 18-flight split.
+
+| Run | What it tested | acc | bal | straight | fwd-R | fwd-L |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| OLD | pre-flight-session model, 18-trial split | 0.641 | 0.486 | 0.734 | 0.492 | 0.488 |
+| **A** | control, all 107 trials | **0.668** | 0.520 | 0.752 | 0.531 | 0.553 |
+| **B2** | only the 9 flights with corrections | 0.619 | **0.393** | 0.850 | **0.307** | **0.184** |
+| **C** | `--onset-weight 3` | 0.640 | **0.524** | 0.673 | **0.630** | 0.562 |
+| | *always-straight on this split* | *0.615* | | | | |
+
+### Two predictions that did not survive
+
+**"The new data is 97.6% the policy imitating itself, so dropping the flights
+with no corrections will help."** It did the opposite. **B2 is the worst model
+of the five**, with forward-left recall collapsing to 0.184, and it peaked at
+epoch 2 -- what a model does when it runs out of data. Those flights are real
+images of the course under current conditions, and the model needs them
+whatever the labels came from. **Train on all the DAgger flights, not just the
+corrected ones.**
+
+**"`--onset-weight 3` is the biggest movement we have seen."** Overstated: that
+compared A's epoch 4 against C's epoch 3 rather than the saved checkpoints. On
+the checkpoints, balanced accuracy is effectively tied (0.520 vs 0.524). C's
+real advantage is **forward-right recall, 0.630 against 0.531** -- which is a
+genuine gain on catching turns, and the reason to prefer it for pole avoidance,
+but not a transformation.
+
+### The onset weighting bought nothing the penalty dial does not
+
+Sweeping both models over the forward penalty makes the comparison clear:
+
+| penalty | A dir.acc | A recall | A false | C dir.acc | C recall | C false |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.00 | **0.683** | 0.542 | **0.233** | 0.650 | 0.600 | 0.320 |
+| 0.25 | 0.668 | 0.571 | 0.274 | 0.634 | 0.651 | 0.376 |
+| 0.50 | 0.648 | 0.599 | 0.322 | 0.603 | 0.687 | 0.447 |
+| 1.00 | 0.595 | 0.647 | 0.437 | 0.528 | 0.736 | 0.596 |
+
+Read it at matched false-steer rather than down the columns:
+
+- **A at penalty 0.50**: dir 0.648, steer recall 0.599, false steer 0.322
+- **C at penalty 0.00**: dir 0.650, steer recall 0.600, false steer 0.320
+
+They are the same point. `--onset-weight 3` did not make a better model -- it
+made **the same model pre-shifted along the same trade-off curve**, which is
+precisely what `--forward-penalty` already does with a flag at flight time.
+
+A is the better choice because it covers more of the curve. It can reach a
+false-steer rate of 0.233 at dir.acc 0.683; C cannot get below 0.320 at any
+penalty, because the onset weighting is baked into the weights and cannot be
+dialled back without retraining.
+
+**Fly `run_a_control.pt` and tune `--forward-penalty` in the air.** That is one
+flag between flights instead of a six-minute retrain.
+
+### `--frame-history` could not be tested
+
+`train_policy.py: error: MobileNetV3-Small takes a single RGB frame`. Frame
+stacking requires `--architecture small-cnn`, which has no ImageNet
+pretraining, so a frame-history model is not comparable to anything here.
+Testing it properly needs two runs -- `small-cnn` with and without history --
+to separate the effect from the architecture change.
+
+
 ## Shifting the labels to cover reaction time: tried, no effect
 
 The idea: a pilot cannot press a key until after seeing the pole, so the frames
