@@ -27,7 +27,8 @@ Three things are settled:
   `--smooth` and `--max-sideways`; `fly_dagger.py` records corrections;
   `preflight.py` checks camera, checkpoint, latency, radio and battery.
 
-**The one big gap: nothing has flown under policy control.** Every number above
+**Superseded on 16 December: it has now flown.** See
+[the flight session](TRAINING.md#first-flights-16-december). The numbers above
 comes from recorded footage. Demo day scores real flights.
 
 ## 1. Fly it. Today if possible
@@ -134,6 +135,168 @@ a few poles in coloured paper and recording ~10 demos is the cheap fix.
 
 Best-3-of-4 scoring is also a safety net: if one flight has to be dropped, the
 colour flight is the natural candidate.
+
+## Possible idea, parked: let it pause after passing a pole
+
+**Not a decision.** This is an idea from the flight line on 16 December,
+written down so it is not lost. Revisit it after the first retraining —
+the retrained model may not have the problem, in which case none of this
+is needed.
+
+**The observation, 16 December**, from the first flights with a working camera.
+The drone clears one pole, carries on forward, and only *then* starts deciding
+about the next one. By the time it commits, it is already close, so the turn
+comes late or comes too large, and it ends up heading at the obstacle rather
+than around it. The suggestion from the flight line: make it pause briefly after
+clearing a pole, look, then move — take the course in steps instead of one
+continuous run.
+
+### We trained it not to do this
+
+Two deliberate choices removed every form of "wait" from the model.
+
+**`--merge-sideways`** relabels each pure-sideways frame — the pilot sliding
+across without advancing, which is precisely stop-and-reassess — as a forward
+diagonal. From `dataloader.py`:
+
+> A pure sideways slide makes NO forward progress, and demo day scores progress
+> along X. Relabel 'slide left/right' as 'forward-left/right': same steering
+> decision, but the drone keeps advancing while it dodges.
+
+**Hover is masked at flight time** in `fly_policy.py`, because hovering scores
+zero coverage. The model would not pick it anyway — hover recall is 0.000.
+
+So `policy_25ep_merged.pt` has no command meaning "wait". Every action in its
+set moves forward at 0.2 m/s. The behaviour being asked for is not missing by
+accident; it was traded away.
+
+### What the trade was worth
+
+`tools/coverage.py` measured the frames `--merge-sideways` converts: **2,682
+across the 87 flights, 9.9% of all flight time, about 26.8 m of course never
+travelled.** That is what pausing costs, against a score that is distance along
+X. The trade may still be right. It is worth making knowingly.
+
+### Before changing the model, re-check the lag
+
+The flights that produced this observation ran at **15.7 Hz, not the designed
+20 Hz**, because macOS Low Power Mode was throttling inference to 31.8 ms. Each
+command was held 64 ms instead of 50, so every decision landed about a quarter
+of a second late. With Low Power Mode off, inference is 20.8 ms and the loop
+runs near 20 Hz.
+
+Some of "it commits too late" may simply have been that lag. Fly it again at
+20 Hz and see how much of the problem survives before retraining anything.
+
+### First observation, 16 December
+
+Three flights in a row on the same course: **the first two hit an obstacle, the
+third flew it correctly.** One clean run in three. Too few flights to read much
+from, and we have no record of which checkpoint flew them — `fly_dagger.py`
+does not store the checkpoint name in `metadata.json`, which is worth fixing
+before any more comparisons.
+
+### If we come back to it, in order of cost
+
+1. **Fly `policy_25ep.pt`, the six-class model.** It already exists, already
+   trained, and keeps the pure-sideways commands — so it *can* stop and slide.
+   Direction accuracy 0.656 against the merged model's 0.660, which is noise.
+   Costs one flight and no training. Do this first.
+2. **`--max-sideways N` in `fly_policy.py`.** The middle ground: allow a pause
+   of N frames, then force the matching forward diagonal so it cannot stall at
+   zero progress. Written and verified offline, never flown. Note it is **not**
+   implemented in `fly_dagger.py`, so a flight testing it is not a DAgger flight.
+3. **Record demonstrations that contain the pause.** Approach a pole, stop,
+   look, then go around. Behavior cloning reproduces what is in the data, so if
+   we want a pause the pilot has to fly pauses. Train without
+   `--merge-sideways`.
+
+### Related, already tried
+
+`--label-shift` attacked the same symptom from the other end — labelling each
+frame with the command from N frames later, to cover the pilot's reaction time.
+Measured, no effect.
+[Write-up](TRAINING.md#shifting-the-labels-to-cover-reaction-time-tried-no-effect)
+
+### Decide after retraining
+
+Leave this parked until the DAgger corrections and the missing demo batches have
+been folded in and a new model trained. If the retrained policy still commits
+too late, come back to this list. If it does not, the idea costs nothing to have
+written down.
+
+## Open problem: two poles at the same distance, one each side
+
+**The case.** Demo day may put two obstacles at the same X from the start, one
+left and one right, so the only route is between them. We should assume it
+will.
+
+**We have never trained for it and never flown it.** `tools/coverage.py` over
+all 87 demonstrations: **47 of 87 flights never cross the centreline**, only
+7 of 87 start off-centre by more than 0.3 m, and **no demonstration threads a
+gap between two poles.** This is the single clearest hole in the dataset, and
+a gap in the middle is the exact manoeuvre it leaves uncovered.
+
+### Why it is hard, in the course's terms
+
+The correct action is usually **forward** — straight down the middle. But the
+policy does not reason about a gap; it reacts to what it sees. A pole on the
+left argues for forward-right, a pole on the right argues for forward-left, and
+both are visible at once.
+
+That is **multimodality**: two valid-looking answers for one view. Cross-entropy
+handles it in one of two ways, and only one is safe.
+
+- **Averaging to straight** — correct here, by luck rather than understanding.
+- **Flip-flopping** — steer left on one frame, right on the next, zig-zag into
+  one of the poles. This is the failure to fear, and it is what the
+  `--forward-penalty` makes *more* likely, because the penalty exists
+  specifically to stop the model answering "straight".
+
+So the flag that helps on single poles works against us on a centre gap.
+
+### Ideas, cheapest first
+
+**1. Raise `--smooth` for this case.** A majority vote over 5 or 7 frames damps
+left-right oscillation. Costs nothing, no retraining, and is a single flag.
+Downside is lag: at `--smooth 7` a genuine turn takes 0.35 s to win. Try first,
+because it is free.
+
+**2. Detect the conflict and force straight.** The signature of poles on both
+sides is that forward-left and forward-right both score highly and score close
+to each other. A rule in `Policy.command`:
+
+```
+if min(left, right) > forward - margin and abs(left - right) < tie_band:
+    choose forward        # poles both sides: thread the gap
+```
+
+This also suspends the forward penalty exactly when the penalty is harmful. No
+retraining, and it can be swept offline on recorded frames before any flight.
+Two parameters to tune, `margin` and `tie_band`.
+
+**3. Use the pole detector as a second opinion.** `pole_detector_1600.pt` finds
+pole bases and already scores 10 of 14 on the held-out frames. If it reports two
+bases straddling the image centre, command forward and ignore the policy's
+steer. Inference now runs at 20.8 ms against a 35 ms budget, so there may be
+room for both — **measure it, do not assume**. More work than 1 or 2, and the
+most likely to actually be right.
+
+**4. Record forced-middle demonstrations.** The fundamental fix, already
+batch one in the list above: about ten flights where the only way through is
+between two poles. Behavior cloning cannot produce a manoeuvre absent from its
+data, and no amount of decision-rule tuning substitutes for having flown it.
+
+**5. Frame stacking.** `frame_offsets` already exists in the loader and the
+checkpoint format. Giving the policy two or three frames of history may let it
+commit earlier instead of reacting at the last moment. Untested.
+
+### Suggested order
+
+Try 1, then 2 — both are flags or a small decision rule, testable offline and in
+one flight each. Record batch 4 regardless, since it helps every other case too.
+Keep 3 in reserve for if 1 and 2 are not enough, and only after measuring the
+combined latency.
 
 ## 5. Rehearse the demo-day run
 

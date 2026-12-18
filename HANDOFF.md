@@ -6,7 +6,7 @@
 
 The goal is to fly the Crazyflie through the indoor pole course using its forward camera to steer, then land at the white tape square. Either side of a pole is acceptable when there is enough room to pass. The vision code runs on the laptop, which sends movement commands over the radio.
 
-**Nothing has flown under policy control yet.** Everything below is offline: training, replay, and scoring against recorded flights. Live flight is the next milestone and the one that matters.
+**It flies.** On 16 December the drone flew the course under policy control for the first time, repeatedly, and 20 flights were recorded. Seven earlier flights that evening were flown blind — the receiver was showing analog static and nobody noticed, because the pre-flight check verified that frames were arriving but not that they contained a picture. See [the flight session](TRAINING.md#first-flights-16-december) for what that cost and what it taught us.
 
 ### The dataset
 
