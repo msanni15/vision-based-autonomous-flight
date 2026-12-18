@@ -136,12 +136,17 @@ class Recorder:
     were fighting over the receiver.
     """
 
-    def __init__(self, directory, trial, crop_top, camera_index, rate_hz):
+    def __init__(self, directory, trial, crop_top, camera_index, rate_hz,
+                 settings=None):
         self.dir = Path(directory) / f"trial_{trial:02d}"
         self.trial = trial
         self.crop_top = crop_top
         self.camera_index = camera_index
         self.rate_hz = rate_hz
+        # Which model and flags flew this trial. Without it a recording cannot be
+        # attributed to the policy that produced it, and comparing two flights
+        # becomes guesswork.
+        self.settings = dict(settings or {})
         self.log = []
         self.count = 0
         self.start = None
@@ -204,6 +209,7 @@ class Recorder:
             "source": "fly_dagger.py",
             "interventions": self.interventions,
             "intervention_share": self.interventions / self.count,
+            "policy": self.settings,
         }, open(self.dir / "metadata.json", "w"), indent=2)
         share = self.interventions / self.count
         print(f"\nSaved {self.dir}", flush=True)
@@ -432,7 +438,15 @@ def main():
 
     from keyboard_control_IL import VELOCITY
     trial = args.trial if args.trial is not None else next_trial(args.out)
-    recorder = Recorder(args.out, trial, crop, args.camera, 1.0 / PERIOD)
+    recorder = Recorder(args.out, trial, crop, args.camera, 1.0 / PERIOD,
+                        settings={"checkpoint": str(args.checkpoint),
+                                  "forward_penalty": args.forward_penalty,
+                                  "smooth": args.smooth,
+                                  "allow_hover": args.allow_hover,
+                                  "seconds": args.seconds,
+                                  "min_forward": args.min_forward,
+                                  "max_forward": args.max_forward,
+                                  "flew": args.fly})
 
     print("\n=== Controls ===")
     print("hold w/s/a/d (+space/c, q/e): take over from the policy")

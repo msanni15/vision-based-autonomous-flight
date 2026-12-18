@@ -601,6 +601,16 @@ never that they contained a picture. That is a real hole, it cost most of a lab
 session, and it is the most useful thing we learned all evening: a green check
 that cannot fail for the reason you care about is worse than no check.
 
+**Now fixed.** `preflight.py` measures colour saturation over five frames and
+fails below 10. Static reads 0.0; the course reads 55-64 on recorded frames
+from both pilot demos and DAgger flights, so the margin is wide. The old
+liveness test could not catch this -- static is neither frozen nor uniform, it
+is noisy and changes every frame, so it passed both checks.
+
+`fly_dagger.py` now also records the checkpoint, forward penalty, smoothing and
+limits into each trial's `metadata.json` under `policy`. Trials 88-107 were
+recorded before this, so which model flew them is not recoverable.
+
 ### Two other things were wrong at the same time
 
 **macOS Low Power Mode** was throttling inference to 31.8 ms, and the control
