@@ -833,3 +833,190 @@ Two further limits on the onset numbers, both measured:
   collision, so the count of dangerous misses is roughly a third of the raw
   miss count. 59% of validation onsets come from our own flights, which have no
   scene labels at all -- labelling those is the obvious way to sharpen this.
+
+
+## 20 December: red poles, and the model that cannot remember
+
+### 23 red-pole trials added
+
+`il_dataset` grew from 129 to **152 trials** (`trial_130`-`trial_152`, 6,695
+frames), raising it to 45,906 samples after preroll trimming. All 23 validated
+before merging: `crop_top` 110, `image_shape` [370, 640, 3], `data_log.json`
+entry count equal to the image count, and no first-frame checksum matching any
+existing trial. Their original numbering (69-91) collided with trials already in
+the dataset, which is why they were renumbered.
+
+The point of them was the colour balance of the dominant (nearest, largest)
+pole, sampled across every trial:
+
+| | before | after |
+|---|---|---|
+| blue | 68.3% | 58.4% |
+| red | 14.2% | 21.3% |
+| pink | 16.8% | 19.4% |
+
+### A few yaw frames make a checkpoint unflyable
+
+Trials 130-152 contain **212 frames with a nonzero yaw rate** -- mostly
+`(0.2, 0, 0, 45)` x102 and `(0.2, 0, 0, -45)` x64. Trials 1-129 contain **zero**.
+
+Trained naively the action set grows from 4 classes to 10 and carries yaw, and
+`fly_policy.py` then refuses the checkpoint at takeoff:
+
+```python
+if any(... or any(action[2:]) for action in policy.actions):
+    raise ValueError("Checkpoint commands must be horizontal and within the course speeds")
+```
+
+The model is not merely worse, it cannot fly at all. `--drop-yaw` now drops
+those frames; at 0.5% of the dataset the cost is nothing. **Any future batch
+recorded with q/e needs the same treatment** -- check for it before training,
+because the failure appears only when you arm the drone.
+
+### The red-pole weakness is real, and pole-recolour is what helps
+
+Accuracy by dominant pole colour on `run_a_control.pt`'s stored 22-trial split,
+2,595 frames sampled every third frame, `--forward-penalty 0.1`:
+
+| model | blue n=1179 | red n=273 | pink n=340 |
+|---|---|---|---|
+| `run_a_control` | 0.651 | 0.495 | 0.588 |
+| `policy_25ep_merged` | 0.668 | 0.520 | 0.553 |
+| `run_f_colorpoles` | 0.657 | **0.553** | 0.582 |
+
+Every model is **~15 points worse on red than blue**, which matches what the
+pilot reported in the air. `run_f_colorpoles` is the best on red by 5.8 points
+over the control -- the first evidence that the pole-recolour augmentation buys
+anything. Measured only on blue-dominant frames it ties everything else, which
+is why earlier rounds found it worthless. **For any course whose poles are not
+blue, fly `run_f_colorpoles`.**
+
+Two hypotheses died on the way to this, both worth not repeating:
+
+- *The HSV pole mask misses red poles, so they were never recoloured.* False.
+  `pole_mask` catches **89.1%** of red pole pixels against 76.2% of blue and
+  74.7% of pink.
+- *Red is nearly absent from the data.* False, and an artifact of sampling. The
+  first measurement used `val_trials[:8]` -- trials 1, 13, 14, 23, 24, 29, 36,
+  38, which are all staff flights on the blue course -- and found 11 red frames
+  in 1,019. Across all trials red is 14.2%. **Never sample the low-numbered
+  trials and call it the dataset:** 1-38 are staff, blue; 39-65 are ours and
+  heavily red and pink.
+
+Caveat on the blue-vs-red gap itself: red and blue frames come from different
+trials, so some of the 15 points may be trial difficulty rather than colour. The
+model-vs-model comparison on identical red frames is unaffected.
+
+### Commitment, not confidence, is what separates the models in the air
+
+Replaying flights through their own checkpoints (trials 34-37, penalty 0.1,
+smooth 3) to recover the per-frame decisions:
+
+| trial | model | confidence | <0.5 | switches/s | reversals/s | frames steering |
+|---|---|---|---|---|---|---|
+| 34 | `run_a_control` | 0.741 | 7.9% | 3.04 | 0.66 | 45.7% |
+| 36 | `run_a_control` | 0.714 | 15.1% | 3.21 | 0.96 | 45.8% |
+| 35 | `policy_25ep_merged` | 0.724 | 14.5% | **2.03** | 0.46 | **28.4%** |
+| 37 | `run_f_colorpoles` | 0.743 | 7.9% | 2.22 | 0.95 | 38.4% |
+
+The pilot read `policy_25ep_merged` as "more sure of what it is doing". It is
+not more confident -- it is marginally *less* confident than the control, with
+nearly twice the low-confidence frames. What it does is **change its mind half
+as often** and steer on 28% of frames rather than 46%. "Decisive" here is a
+behavioural property, not a calibration one, and confidence is the wrong number
+to look at for it.
+
+Control-loop period was identical across all four flights (53.6-54.3 ms median,
+~18.5 Hz against a 20 Hz target), so none of this is a timing difference.
+
+### The policy has no memory at all, and it shows in flight
+
+Every checkpoint ever flown in this project has `frame_offsets=(0,)`: one frame,
+no history, nothing carried between ticks.
+
+The pilot described the resulting failure precisely before anyone looked at the
+code -- the drone starts around a pole, then "almost like forgets it's there"
+and clips its **side or back**, rarely its front, and it is worst for the poles
+nearest the start. That is what a memoryless policy must do: the pole leaves the
+field of view mid-manoeuvre, the current frame shows clear space, the command
+reverts to straight, and the drone straightens into the obstacle it was already
+avoiding. Close poles subtend a larger angle and exit the frame soonest, so they
+fail first.
+
+Partial corroboration without retraining: the smoothing vote is the only memory
+in the system, and raising `--smooth` from 3 to 7 (0.15 s to 0.38 s of held
+command) cut pilot corrections from a mean of **16.9 per flight over 10 flights
+to 2.2 over 5**. It helps because it extends commitment -- but the network still
+cannot see the pole, which is why it is a partial fix.
+
+### `--frame-history` is no longer blocked
+
+Superseding "`--frame-history` could not be tested" above. The flag refused to
+run on MobileNetV3-Small, which is why it had never been used. Rather than fall
+back to `small-cnn` and lose ImageNet pretraining (and with it comparability to
+every other run here), the stem was widened to 9 input channels by tiling the
+pretrained kernel across the three frames and dividing by three -- verified to
+give a bit-identical stem response on a still scene, at a cost of 864
+parameters.
+
+The freeze schedule needed changing too. It only ever unfreezes `features[-3:]`,
+so a frozen widened stem would have handed the network the temporal **average**
+of the three frames and the history would have carried exactly zero motion
+information -- a silent null result that would have looked like "frame history
+does not help".
+
+Latency, measured on the flight machine at batch 1, 144x256, including
+preprocessing, 300 interleaved samples per model:
+
+| | median | p95 | p99 | max |
+|---|---|---|---|---|
+| 1 frame | 26.2 ms | 28.0 | 28.3 | 28.8 |
+| 3 frames | 29.7 ms | 31.1 | 36.0 | 39.7 |
+
+**+3.5 ms**, essentially all of it the two extra `preprocess_frame` calls at
+~1.0 ms each; the widened stem is free (23.5 ms vs 25.2 ms for the network
+forward alone, equal within noise). An earlier figure of +14 ms at p95 came from
+a 40-sample measurement on a loaded machine and was noise -- **do not measure
+tails off 40 samples here.**
+
+An obvious optimisation, flagged and not implemented: `Policy.command()`
+re-preprocesses all three frames every tick, though frames t-4 and t-2 were each
+already preprocessed when they were current. Caching the preprocessed tensors by
+frame timestamp would recover ~2 ms of the 3.5. The raw frames must stay in the
+deque regardless, because the goal-box detector reads them.
+
+### The camera is still adapting during the first seconds of every flight
+
+Mean frame brightness rises from the first ten frames to the last ten in nearly
+every recorded flight -- around +10, occasionally +20 (trial_42: 98.2 to 120.0).
+Never the reverse. That is the receiver's auto-gain converging on the course.
+
+So the opening frames of a flight are measurably darker than anything in the
+training set, and they are exactly the frames that decide the poles nearest the
+start -- the same poles the memory problem hits hardest. The two compound.
+
+`fly_dagger.py` gained `--settle` (hover seconds before the policy starts,
+default 3.0, so behaviour is unchanged unless passed). It helps the camera, not
+the model: with `frame_offsets=(0,)` the policy builds no understanding of the
+course while it waits, however long it hovers.
+
+### Dead end: scaling the forward speed
+
+The pilot's hypothesis was that Control A's turns felt abrupt because it was
+moving too fast for its decision rate. Scaling `vx` and `vy` together at flight
+time, 0.2 to 0.14 m/s, keeps the path identical and simply traces it more slowly
+-- twice the decisions per metre. It flew **much worse** and was reverted;
+`fly_dagger.py` has no speed flag. Whatever makes Control A feel abrupt, it is
+not forward speed. The switching rate above is the better explanation.
+
+### DAgger corrections, trials 49-63
+
+Flown on `run_f_colorpoles`, not yet folded into any training set. **152 of 180
+corrections are LEFT**, concentrated on red poles to the drone's right -- the
+pilot pressing `a` to pull it away from something it was not avoiding. LEFT is
+also already the rarer class in the dataset at 13.4% against RIGHT's 15.1%.
+
+Note for whoever retrains on these: 180 correction frames against 45,906 is
+0.4%. The previous round had 310 (0.7%) and tied the control on every metric.
+Appending corrections has never moved anything in this repo -- they need
+upweighting, and the `intervention: true` flag is recorded on every one.
