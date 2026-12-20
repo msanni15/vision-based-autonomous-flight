@@ -1,6 +1,6 @@
 """Recolour the course poles in a recorded frame, leaving the rest of the room alone.
 
-Demo day includes a flight whose poles are a colour the dataset has never shown.
+Evaluation includes a flight whose poles are a colour the dataset has never shown.
 `--color-aug strong` tried to solve that by rotating the hue of the WHOLE image,
 and lost decisively (balanced accuracy 0.234 against 0.283; see TRAINING.md):
 rotating everything also destroys the floor and wall colour, which carry real

@@ -14,7 +14,7 @@ def load(n):
     while j>i and acts[j-1]=="H": j-=1
     return rows[i:j], acts[i:j]
 
-groups={"STAFF (1-38, blue)":range(1,39), "OURS (39-65, pink)":range(39,66),
+groups={"ORIGINAL (1-38, blue)":range(1,39), "OURS (39-65, pink)":range(39,66),
         "OURS (66-87, mixed)":range(66,88), "ALL (1-87)":range(1,88)}
 for label, rng in groups.items():
     ys=[]; starts=[]; flips=[]; xmax=[]; edge=0; tot=0; firstfwd=[]; sideways=0

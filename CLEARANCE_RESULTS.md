@@ -14,7 +14,7 @@ The manual geometry recovered the previously missed obstacle at 15 and 20 cm. At
 
 Overall, the calibrated method did not find more of the reviewed blocked scenes. Keep worked examples in replay. Next, test whether a lightweight course detector can recover usable pole positions before their bases leave the frame, including a short history of past detections. Expand the independent review before deciding whether the geometry is useful in camera preview.
 
-Run the comparison with `clearance_replay.py`. The case manifest, complete report, and generated overlays are local to the staff dataset workspace.
+Run the comparison with `clearance_replay.py`. The case manifest, complete report, and generated overlays are local to the original dataset workspace.
 
 ## Color cue experiment
 
@@ -22,7 +22,7 @@ Run `python color_pole_replay.py --cases il_dataset/clearance_review/cases.json 
 
 | Test on the five box-labeled validation frames | Pole boxes matched |
 | --- | ---: |
-| Original staff frames, blue/red detector | 11/14 |
+| Original frames, blue/red detector | 11/14 |
 | Simulated green poles, blue/red detector | 0/14 |
 | Simulated green poles, green detection enabled | 1/14 |
 
@@ -34,7 +34,7 @@ Use color as a candidate cue. The green stress test and clearance results leave 
 
 ## Color versus a learned image detector
 
-The grayscale CNN learned pole boxes and optional visible-base points from 11 staff training frames (28 boxes) for 400 CPU steps. The second run used the same training budget and added synthetic appearance variation by recoloring labeled poles before grayscale conversion. Both used the original five box-labeled validation frames and the same 14 clearance clips as the color method. The region alert uses filled proposal rectangles for both methods in this comparison.
+The grayscale CNN learned pole boxes and optional visible-base points from 11 original training frames (28 boxes) for 400 CPU steps. The second run used the same training budget and added synthetic appearance variation by recoloring labeled poles before grayscale conversion. Both used the original five box-labeled validation frames and the same 14 clearance clips as the color method. The region alert uses filled proposal rectangles for both methods in this comparison.
 
 ```sh
 python image_pole_detector.py --output staff_pole_detector.pt
@@ -54,7 +54,7 @@ python color_pole_replay.py --box-alert --image-checkpoint staff_pole_detector.p
 
 The matching threshold is 0.30 box IoU. The original grayscale detector had three unmatched proposals on the original frames, compared with one for color. No method gave a confirmed calibrated ground alert on either of the two comparable blocked clips. Replay processing timing excludes camera and radio.
 
-The color detector is stronger on these staff frames. The grayscale model avoids using hue directly, but recoloring changes the grayscale contrast and the proposed score distribution. This comparison uses a small seed dataset and simulated green poles. More labels across different layouts, colors and lighting are needed to compare the approaches under those changes.
+The color detector is stronger on these original frames. The grayscale model avoids using hue directly, but recoloring changes the grayscale contrast and the proposed score distribution. This comparison uses a small seed dataset and simulated green poles. More labels across different layouts, colors and lighting are needed to compare the approaches under those changes.
 
 The 0.15 threshold is an exploratory replay setting. It recovered six simulated green boxes but gave 11 unmatched proposals on that test, and it triggered on five of the seven forward-acceptable clips in the original footage. The 0.25 setting remains the comparison default.
 
@@ -80,11 +80,11 @@ The Grounding DINO script uses Transformers and a local download of the model, i
 
 The MobileNet image-region alert triggered on 3 of 4 blocked clips and 1 of 7 clear clips, matching the color method's totals. Its tracked ground alert caught one of the two calibrated blocked clips. It caught the clip with a pole close to the center and still missed the pole on the right in the other calibrated approach. Its base is a box-bottom estimate. Grounding DINO was scored on pole boxes only.
 
-On this laptop, SSDLite replay processing was about 49–62 ms at the 95th percentile across two runs. Grounding DINO took about 1.26 seconds per image at the median. The times exclude frame capture and radio work. Both are offline experiments, and the 20 Hz flight loop has a 50 ms budget for the entire cycle. Grounding DINO is the strongest candidate here for proposing labels to review on more staff frames. Its unmatched proposals need human review. Keep the blue/red detector as a cheap cue while expanding the labels for a small flight detector.
+On this laptop, SSDLite replay processing was about 49–62 ms at the 95th percentile across two runs. Grounding DINO took about 1.26 seconds per image at the median. The times exclude frame capture and radio work. Both are offline experiments, and the 20 Hz flight loop has a 50 ms budget for the entire cycle. Grounding DINO is the strongest candidate here for proposing labels to review on more original frames. Its unmatched proposals need human review. Keep the blue/red detector as a cheap cue while expanding the labels for a small flight detector.
 
 ## DINO-assisted training labels
 
-Sampled 48 frames across 16 staff training flights. Each flight contributed an approach, middle, and exit frame. Sampling avoided the original seed frames and their immediate neighbors. DINO generated 153 proposals with the same prompt and score threshold used in the pretrained comparison. The existing validation flights stayed out of this batch.
+Sampled 48 frames across 16 original training flights. Each flight contributed an approach, middle, and exit frame. Sampling avoided the original seed frames and their immediate neighbors. DINO generated 153 proposals with the same prompt and score threshold used in the pretrained comparison. The existing validation flights stayed out of this batch.
 
 | Review outcome | Count |
 | --- | ---: |
@@ -96,7 +96,7 @@ Sampled 48 frames across 16 staff training flights. Each flight contributed an a
 | Additional pole boxes drawn manually | 9 |
 | New boxes with an approximate visible base point | 57 |
 
-The expanded COCO file has **53 training images and 128 boxes**, including the original seed. Both the lightweight image detector and MobileNet SSDLite loaders can read it. The new boxes and ground points are approximate and have had one review pass. Staff images, review decisions, generated sheets, and the expanded label file stay local.
+The expanded COCO file has **53 training images and 128 boxes**, including the original seed. Both the lightweight image detector and MobileNet SSDLite loaders can read it. The new boxes and ground points are approximate and have had one review pass. Original images, review decisions, generated sheets, and the expanded label file stay local.
 
 ```sh
 python dino_label_pass.py propose --model-dir /path/to/grounding-dino-tiny \
@@ -142,9 +142,9 @@ Both checkpoints remain replay experiments. The following comparison added label
 
 ## Focused approach training and whole-flight replay
 
-Reviewed three frames before the first sustained steering segment in each of six training flights, plus one exit frame from each flight. The approach frames were approximately 0.85, 0.45, and 0.05 seconds before the steering segment. The exit frames contain netting, guards, and video interference. Grounding DINO proposed 93 boxes. Review kept 70 and added three missed poles, with 46 approximate base marks and five verified pole-free frames. The merged training set has **77 images, 201 boxes, and 120 base marks**. The staff images, review decisions, labels, and evaluation windows are local under `il_dataset/approach_review/`.
+Reviewed three frames before the first sustained steering segment in each of six training flights, plus one exit frame from each flight. The approach frames were approximately 0.85, 0.45, and 0.05 seconds before the steering segment. The exit frames contain netting, guards, and video interference. Grounding DINO proposed 93 boxes. Review kept 70 and added three missed poles, with 46 approximate base marks and five verified pole-free frames. The merged training set has **77 images, 201 boxes, and 120 base marks**. The original images, review decisions, labels, and evaluation windows are local under `il_dataset/approach_review/`.
 
-Trained the same grayscale CNN for 1,600 steps at the same settings and a 0.25 replay cutoff. Replayed all 1,454 frames in trials 04, 26, 32, and 38, which were all held out from pole-detector training. The first three were in the imitation policy's staff training split. Marked five visually blocked windows and six visually clear windows before looking at detector output. The 352 reviewed frames include clear gaps with visible side poles as well as pole-free finishes. The replay processes the whole stream and scores only those windows. A confirmed alert requires two consecutive image-region hits within 150 ms.
+Trained the same grayscale CNN for 1,600 steps at the same settings and a 0.25 replay cutoff. Replayed all 1,454 frames in trials 04, 26, 32, and 38, which were all held out from pole-detector training. The first three were in the imitation policy's original training split. Marked five visually blocked windows and six visually clear windows before looking at detector output. The 352 reviewed frames include clear gaps with visible side poles as well as pole-free finishes. The replay processes the whole stream and scores only those windows. A confirmed alert requires two consecutive image-region hits within 150 ms.
 
 | Candidate | Blocked windows with an alert | Blocked windows still alerting at the end | Clear windows with an alert | Replay CPU p95 |
 | --- | ---: | ---: | ---: | ---: |

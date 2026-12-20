@@ -14,7 +14,7 @@ def load(n):
     while j>i and acts[j-1]=="H": j-=1
     return rows[i:j], acts[i:j]
 
-for label, rng in (("STAFF 1-38", range(1,39)), ("OURS 39-65", range(39,66))):
+for label, rng in (("ORIGINAL 1-38", range(1,39)), ("OURS 39-65", range(39,66))):
     frames_short={"L":0,"R":0}; total=0
     trend={"L":[],"R":[]}           # vy in the 5 frames BEFORE a short tap
     for n in rng:

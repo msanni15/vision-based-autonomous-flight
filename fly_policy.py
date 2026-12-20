@@ -81,7 +81,7 @@ class Policy:
         self.offsets = saved.get("frame_offsets", (0,))
         self.model = restore_policy(saved)
         self.actions = [tuple(action) for action in self.stats["action_set"]]
-        # Demo day scores how far along X we get before a collision, so hovering
+        # Evaluation scores how far along X we get before a collision, so hovering
         # earns nothing: never let the policy choose it. The class stays in the
         # model (it is in the training labels); it is only removed at decision time.
         self.blocked = () if allow_hover else tuple(
@@ -113,7 +113,7 @@ class Policy:
         # Sliding sideways without advancing is a real manoeuvre -- the pilot
         # does it to stop short of a pole -- so the class is worth keeping. What
         # is not worth keeping is sliding forever: trial_33 of our own recordings
-        # ran 15.7 s and covered 0.00 m, which on demo day scores nothing. This
+        # ran 15.7 s and covered 0.00 m, which in evaluation scores nothing. This
         # allows the stop, then forces a forward component once it has gone on
         # too long, by swapping in the diagonal with the same lateral direction.
         self.max_sideways = max(0, int(max_sideways))

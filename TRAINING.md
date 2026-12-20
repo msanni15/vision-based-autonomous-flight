@@ -1,16 +1,16 @@
-# Staff-only camera baseline
+# Original-set camera baseline
 
-From the repository root, in the course's `mae345-il` environment:
+From the repository root, in the `crazyflie-il` environment:
 
 ```sh
 python train_policy.py
 ```
 
-The script uses trials 01–38 from `il_dataset/`. The default seed holds out eight complete trials (01, 13, 14, 23, 24, 29, 36, 38), leaving 30 for training. The input is a single RGB frame resized to 72 × 128 after the course crop. The CNN predicts one of the loader's six commands. Training uses the loader's augmentation and inverse-square-root class weights with cross-entropy to reduce the effect of the forward-command majority.
+The script uses trials 01–38 from `il_dataset/`. The default seed holds out eight complete trials (01, 13, 14, 23, 24, 29, 36, 38), leaving 30 for training. The input is a single RGB frame resized to 72 × 128 after the project crop. The CNN predicts one of the loader's six commands. Training uses the loader's augmentation and inverse-square-root class weights with cross-entropy to reduce the effect of the forward-command majority.
 
-Each epoch prints accuracy, mean per-class recall (balanced accuracy), per-class recall, and a confusion matrix with true classes on rows. The printed action set gives the class order. The best validation balanced accuracy selects the `staff_policy.pt` checkpoint. The checkpoint includes the model weights, preprocessing settings, command mapping, split, and validation metrics. Staff recordings and checkpoint files are kept locally by the existing Git ignore rules.
+Each epoch prints accuracy, mean per-class recall (balanced accuracy), per-class recall, and a confusion matrix with true classes on rows. The printed action set gives the class order. The best validation balanced accuracy selects the `staff_policy.pt` checkpoint. The checkpoint includes the model weights, preprocessing settings, command mapping, split, and validation metrics. Original recordings and checkpoint files are kept locally by the existing Git ignore rules.
 
-Validation measures imitation on held-out staff footage. It does not measure closed-loop flight, and the same validation split is used to select the checkpoint. For hardware evaluation, first verify live preprocessing and prediction timing with motor commands disabled.
+Validation measures imitation on held-out original footage. It does not measure closed-loop flight, and the same validation split is used to select the checkpoint. For hardware evaluation, first verify live preprocessing and prediction timing with motor commands disabled.
 
 ## First run
 
@@ -25,7 +25,7 @@ Five CPU epochs with seed 0. The selected checkpoint was epoch 5, with 56.2% acc
 | Forward | 1,794 | 70.8% |
 | Forward-left | 201 | 57.2% |
 
-The largest steering error was predicting forward on 203 of 342 pure-right frames. For the next staff-only experiment, compare image resolution and pretrained features on the same split, and review what the camera sees at the onset of missed evasive commands. These offline results do not establish flight readiness.
+The largest steering error was predicting forward on 203 of 342 pure-right frames. For the next original-set experiment, compare image resolution and pretrained features on the same split, and review what the camera sees at the onset of missed evasive commands. These offline results do not establish flight readiness.
 
 Reloading the selected checkpoint reproduced the validation metrics. Flight-time preprocessing matched the validation tensors on 113 reconstructed raw frames. Offline preprocessing and CPU inference took 0.80 ms median and 0.93 ms at the 95th percentile, excluding camera capture and radio communication.
 
@@ -108,7 +108,7 @@ Replay records the first lateral prediction in the existing five-frame window. D
 
 I reviewed frames approximately 0.22 seconds before through 0.22 seconds after the six pole-ahead onsets where the baseline's first steering was absent or opposite. Several sequences show nearly the same obstacle geometry just before and at the command change. Trials 13 and 24 show strong interference in parts of those windows. Trial 24 also shows a three-frame diagonal command followed by straight forward. These examples do not support a common label shift.
 
-The median gap immediately before a logged onset was 55 ms. Six of the 45 gaps exceeded 100 ms and the longest was 660 ms. The median span back four logged samples was 222 ms, with a maximum of 1.16 seconds before trial-start padding. The course recorder timestamps the loop before reading the camera and copies the command after saving the image. The recordings do not contain independent camera-exposure or radio-send timestamps, so they cannot establish actual camera-to-command latency.
+The median gap immediately before a logged onset was 55 ms. Six of the 45 gaps exceeded 100 ms and the longest was 660 ms. The median span back four logged samples was 222 ms, with a maximum of 1.16 seconds before trial-start padding. The project recorder timestamps the loop before reading the camera and copies the command after saving the image. The recordings do not contain independent camera-exposure or radio-send timestamps, so they cannot establish actual camera-to-command latency.
 
 ### Five-epoch result
 
@@ -182,7 +182,7 @@ python train_policy.py --architecture mobilenet-v3-small --pretrained --image-si
 python evaluate_avoidance.py --review staff_onset_review.csv --action-review staff_action_replay_worksheet.csv staff_policy_144_weighted.pt staff_policy_mobilenet.pt
 ```
 
-The MobileNetV3-Small run starts from Torchvision's ImageNet-1K weights and uses the existing staff split, weighted cross-entropy, and course preprocessing. The first epoch trains only the new six-command output layer at a learning rate of 0.001. The last three feature modules then fine-tune at 0.0001 while the output layer continues to train. The input stays wide at 144 × 256. Train and flight use the same camera crop, resize, and normalization.
+The MobileNetV3-Small run starts from Torchvision's ImageNet-1K weights and uses the existing original split, weighted cross-entropy, and project preprocessing. The first epoch trains only the new six-command output layer at a learning rate of 0.001. The last three feature modules then fine-tune at 0.0001 while the output layer continues to train. The input stays wide at 144 × 256. Train and flight use the same camera crop, resize, and normalization.
 
 The checkpoint stores the architecture and image size for both replay and the camera-only preview in `fly_policy.py`. Existing checkpoints default to the original CNN. The ImageNet download is used when starting pretrained training. Replay and preview load the trained checkpoint locally.
 
@@ -212,15 +212,15 @@ Training loss fell from 1.370 to 0.839, and the final epoch had the strongest me
 
 # Our own demonstrations and the 87-flight dataset
 
-Everything above this line was measured on the 38 staff flights with eight held out. Everything below uses the dataset after our own flights were added, and a different, harder validation split. Numbers across the line are not comparable.
+Everything above this line was measured on the 38 original flights with eight held out. Everything below uses the dataset after our own flights were added, and a different, harder validation split. Numbers across the line are not comparable.
 
 ## Our own demonstrations
 
-The dataset grew from the 38 staff flights to **87 flights** by adding our own recordings. Trials 39–65 are the first 27 we flew, on a pink pole layout. Trials 66–87 are 22 of the next 23, on a layout that mixes pink and blue poles in the same course. One recording was dropped: `trial_33` of the raw folder ran 288 frames over 15.7 s with a forward extent of 0.00 m, so it carries no steering information at all. `tools/dud.py` finds flights like it.
+The dataset grew from the 38 original flights to **87 flights** by adding our own recordings. Trials 39–65 are the first 27 we flew, on a pink pole layout. Trials 66–87 are 22 of the next 23, on a layout that mixes pink and blue poles in the same course. One recording was dropped: `trial_33` of the raw folder ran 288 frames over 15.7 s with a forward extent of 0.00 m, so it carries no steering information at all. `tools/dud.py` finds flights like it.
 
-Both batches record at `crop_top=110`, matching every staff flight, and `audit_demonstrations.py` reports no missing images. The second batch is noticeably cleaner than the first, because we fixed a habit between them:
+Both batches record at `crop_top=110`, matching every original flight, and `audit_demonstrations.py` reports no missing images. The second batch is noticeably cleaner than the first, because we fixed a habit between them:
 
-| Measure | Staff 1–38 | Ours 39–65 | Ours 66–87 |
+| Measure | Original 1–38 | Ours 39–65 | Ours 66–87 |
 | --- | ---: | ---: | ---: |
 | Pre-roll frames (sideways before any forward command) | 2.0% | 4.4% | 0.7% |
 | Pure sideways frames | — | 8.9% | 1.1% |
@@ -234,7 +234,7 @@ Pre-roll is the first second or two of some flights where the pilot slides sidew
 
 `tools/coverage.py` measures where the demonstrations actually went:
 
-| Measure | Staff 1–38 | Ours 39–65 | Ours 66–87 | All 87 |
+| Measure | Original 1–38 | Ours 39–65 | Ours 66–87 | All 87 |
 | --- | ---: | ---: | ---: | ---: |
 | Lateral position, 5th–95th percentile | −0.69 to +0.53 m | −0.69 to +0.63 m | −0.79 to +0.34 m | −0.70 to +0.50 m |
 | Frames beyond \|y\| > 0.6 m | 11.4% | 13.4% | 9.0% | 11.4% |
@@ -266,7 +266,7 @@ Only about a third of all steering is obstacle avoidance. Another third is the p
 
 Antonia reported pressing right repeatedly to stop the drone drifting left. `tools/drift.py` and `tools/taps.py` checked whether that left a mark in the data:
 
-| Measure | Staff | Ours |
+| Measure | Original | Ours |
 | --- | ---: | ---: |
 | Mean lateral velocity achieved by a right command | −0.146 m/s | −0.115 m/s |
 | Mean lateral velocity achieved by a left command | +0.137 m/s | +0.126 m/s |
@@ -275,7 +275,7 @@ Antonia reported pressing right repeatedly to stop the drone drifting left. `too
 | Steer ratio | 0.81 | 0.98 |
 | Single-frame right taps | 12 (0.24%) | 36 (1.25%) |
 
-There is no net drift to correct: lateral velocity during steady forward flight is −0.005 m/s, effectively zero. The 36 short right taps follow motion already heading the same way, so they are the pilot re-pressing a key rather than fighting a pull. `tools/tilt.py` found roll of −0.07° and pitch of −0.16°, and `tools/camtilt.py` estimated camera-mount tilt at 0.0° median from the images themselves, against +1.0° for the staff flights. Our demonstrations are better balanced than the staff's, and nothing here needs correcting in software. If the drone does pull left in the air, that is a bench problem — trim and propellers — not a dataset problem.
+There is no net drift to correct: lateral velocity during steady forward flight is −0.005 m/s, effectively zero. The 36 short right taps follow motion already heading the same way, so they are the pilot re-pressing a key rather than fighting a pull. `tools/tilt.py` found roll of −0.07° and pitch of −0.16°, and `tools/camtilt.py` estimated camera-mount tilt at 0.0° median from the images themselves, against +1.0° for the original flights. Our demonstrations are better balanced than the original's, and nothing here needs correcting in software. If the drone does pull left in the air, that is a bench problem — trim and propellers — not a dataset problem.
 
 ### A relabel we measured and rejected
 
@@ -285,7 +285,7 @@ One proposal was to relabel frames where the pilot released forward for a frame 
 
 ### Trial selection is no longer hardcoded
 
-`train_policy.py` used to contain `staff = list(range(1, 39))` and raised `SystemExit` if any of those 38 trials was missing. It also silently ignored every trial numbered above 38, so adding our own flights to `il_dataset/` had no effect at all. That block is gone. The script now scans the dataset for what is actually present and accepts:
+`train_policy.py` used to contain a hardcoded list of trials 1–38 and raised `SystemExit` if any of them was missing. It also silently ignored every trial numbered above 38, so adding our own flights to `il_dataset/` had no effect at all. That block is gone. The script now scans the dataset for what is actually present and accepts:
 
 ```sh
 --trials 1-87          # which flights to use
@@ -300,7 +300,7 @@ The dataset contains an all-zero command, hover. A policy that predicts hover in
 
 ### Stronger color augmentation
 
-Demo day includes one flight with a different pole color, so the policy must not key on hue. `--color-aug strong` replaces the course jitter with `ColorJitter(brightness=0.5, contrast=0.5, saturation=0.5, hue=0.5)` plus `RandomGrayscale(p=0.2)`. A full hue rotation makes pole color meaningless and forces the network onto shape and position.
+Evaluation includes one flight with a different pole color, so the policy must not key on hue. `--color-aug strong` replaces the project jitter with `ColorJitter(brightness=0.5, contrast=0.5, saturation=0.5, hue=0.5)` plus `RandomGrayscale(p=0.2)`. A full hue rotation makes pole color meaningless and forces the network onto shape and position.
 
 It costs about **5× the training time per epoch** — roughly 70 s against 15 s on this laptop at `--frame-stride 2`. The cost is CPU-side image transformation, not GPU work.
 
@@ -310,9 +310,9 @@ It costs about **5× the training time per epoch** — roughly 70 s against 15 s
 
 ### Merging the sideways commands
 
-`tools/coverage.py` found 2,682 frames across the 87 flights, **9.9% of all flight time**, where the command was pure sideways with no forward component. That is about 26.8 m of travel the drone never made, and on demo day coverage along X is the score.
+`tools/coverage.py` found 2,682 frames across the 87 flights, **9.9% of all flight time**, where the command was pure sideways with no forward component. That is about 26.8 m of travel the drone never made, and in evaluation coverage along X is the score.
 
-The share falls sharply across the three batches — 14.9% of staff frames, 8.9% of trials 39–65, and 1.0% of trials 66–87 — because we stopped sidestepping between batches. The merge therefore matters most for the staff flights, which are still 47% of the dataset.
+The share falls sharply across the three batches — 14.9% of original frames, 8.9% of trials 39–65, and 1.0% of trials 66–87 — because we stopped sidestepping between batches. The merge therefore matters most for the original flights, which are still 47% of the dataset.
 
 `--merge-sideways` relabels `[0, ±0.2]` as `[0.2, ±0.2]`, turning six classes into four. Sidestepping becomes a diagonal, so the drone keeps moving down the course while avoiding. The diagonal classes grow from 13.1% to 18.5% and 11.7% to 16.4%, which also makes the class weighting less extreme.
 
@@ -339,7 +339,7 @@ It averages over image rows but not columns, leaving a horizontal profile of the
 
 ### A bug that voided the first color test
 
-The first course-versus-strong comparison returned **byte-identical** metrics for both runs: accuracy 0.509, balanced accuracy 0.337, same best epoch. The cause was in `dataloader.py`, where the dataset built its transform as `_image_transform(self.image_size, augment)` and dropped the `color_aug` argument, so every run used the course jitter regardless of the flag.
+The first course-versus-strong comparison returned **byte-identical** metrics for both runs: accuracy 0.509, balanced accuracy 0.337, same best epoch. The cause was in `dataloader.py`, where the dataset built its transform as `_image_transform(self.image_size, augment)` and dropped the `color_aug` argument, so every run used the project jitter regardless of the flag.
 
 Two consequences are worth recording. The first comparison was void, and its "strong wins" conclusion meant nothing. And `policy_all.pt` was trained with **course** augmentation despite its label.
 
@@ -353,18 +353,18 @@ The lesson is the one worth keeping: when an A/B test returns identical numbers,
 
 ## Whole-flight comparison on 87 trials
 
-All runs below use ImageNet MobileNetV3-Small at 144 × 256, `--trim-preroll`, `--frame-stride 2`, 10 epochs, with 18 whole flights held out. The held-out set mixes staff blue flights with our pink and mixed-color ones, so it is considerably harder than the eight staff flights used for every earlier number in this file. Figures from different splits are not comparable.
+All runs below use ImageNet MobileNetV3-Small at 144 × 256, `--trim-preroll`, `--frame-stride 2`, 10 epochs, with 18 whole flights held out. The held-out set mixes original blue flights with our pink and mixed-color ones, so it is considerably harder than the eight original flights used for every earlier number in this file. Figures from different splits are not comparable.
 
 ### Choosing the color augmentation
 
-Trained on staff flights 1–38 and validated on all 49 of ours, this isolates transfer from blue poles to pink and mixed ones.
+Trained on original flights 1–38 and validated on all 49 of ours, this isolates transfer from blue poles to pink and mixed ones.
 
 | Augmentation | Accuracy | Balanced accuracy | Seconds per epoch |
 | --- | ---: | ---: | ---: |
 | course | 0.505 | **0.283** | 15 |
 | strong | 0.505 | 0.234 | 70 |
 
-Course augmentation wins, and the margin is not small. A full hue rotation destroys pole color, which turns out to carry real signal rather than being a shortcut to suppress, and it costs about five times the training time to do it. All later runs use course augmentation.
+Default (`course`) augmentation wins, and the margin is not small. A full hue rotation destroys pole color, which turns out to carry real signal rather than being a shortcut to suppress, and it costs about five times the training time to do it. All later runs use course augmentation.
 
 This reverses the earlier result in this repo's history. That earlier comparison was invalid: a dropped argument meant both arms ran course augmentation, so the two runs returned identical metrics and the "strong wins" reading was noise.
 
@@ -472,12 +472,12 @@ alarms, and for a proximity gate a false pole means stopping for nothing.
 nobody tries it again: the plain detector scores 10/14 at every hue shift,
 completely flat, because it converts to grayscale before doing anything. It is
 already colour-blind. Varying the hue and then discarding colour only adds noise
-to training. The demo-day flight with differently coloured poles needs no
+to training. The evaluation flight with differently coloured poles needs no
 special handling for this detector.
 
 This says nothing about the policy. `policy_25ep_merged.pt` takes colour input
-and has only ever seen blue poles (staff trials) and pink ones (ours). A green
-or orange course on demo day is genuinely new input to it, and the grayscale
+and has only ever seen blue poles (original trials) and pink ones (ours). A green
+or orange course in evaluation is genuinely new input to it, and the grayscale
 result above does not transfer. The fix is demonstrations, not augmentation:
 wrap a few poles in coloured paper and record about ten.
 
@@ -549,7 +549,7 @@ advances, so it cannot stall.
 | 1.00 | 0.547 | 0.634 | 0.501 |
 
 Direction accuracy falls as the penalty rises, so on the offline score, zero
-wins. That is not the right reading for demo day. The score is distance along X
+wins. That is not the right reading for evaluation. The score is distance along X
 before a collision, with no time limit, so the two errors cost very differently:
 a missed turn ends the run, while an extra turn on a merged model is still a
 forward diagonal that keeps making progress.
@@ -597,7 +597,7 @@ every input is the same meaningless noise. It explained why the drone passed
 close to obstacles, and why the white-square landing marker never fired.
 
 **`preflight.py` passed it.** The check verified that frames were *arriving*,
-never that they contained a picture. That is a real hole, it cost most of a lab
+never that they contained a picture. That is a real hole, it cost most of a
 session, and it is the most useful thing we learned all evening: a green check
 that cannot fail for the reason you care about is worse than no check.
 
@@ -754,7 +754,7 @@ moment it should steer. Label each frame with the command from N frames later
 and it should learn to turn when the pole appears.
 
 The premise holds. Running `pole_detector_1600.pt` backwards from each steering
-onset in the held-out staff flights, a tall pole was already visible a median of
+onset in the held-out original flights, a tall pole was already visible a median of
 **12 frames (0.60 s)** before the key press, with 22 of 29 onsets having 8 or
 more frames of lead. (Visible is not the same as needing avoidance -- a pole can
 sit in view well before it must be dodged -- so this argues for a small shift,
@@ -898,9 +898,9 @@ Two hypotheses died on the way to this, both worth not repeating:
   74.7% of pink.
 - *Red is nearly absent from the data.* False, and an artifact of sampling. The
   first measurement used `val_trials[:8]` -- trials 1, 13, 14, 23, 24, 29, 36,
-  38, which are all staff flights on the blue course -- and found 11 red frames
+  38, which are all original flights on the blue course -- and found 11 red frames
   in 1,019. Across all trials red is 14.2%. **Never sample the low-numbered
-  trials and call it the dataset:** 1-38 are staff, blue; 39-65 are ours and
+  trials and call it the dataset:** 1-38 are original, blue; 39-65 are ours and
   heavily red and pink.
 
 Caveat on the blue-vs-red gap itself: red and blue frames come from different

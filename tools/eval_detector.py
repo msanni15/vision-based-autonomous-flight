@@ -1,7 +1,7 @@
 """Score a pole detector on the held-out labels in pole_labels/validation.json.
 
 Reports how many labelled poles were matched, how many detections were spurious,
-and the same again on hue-shifted images -- the demo-day flight that changes
+and the same again on hue-shifted images -- the evaluation flight that changes
 pole colour is the one a detector is most likely to fail.
 
     python tools/eval_detector.py pole_detector_1600.pt pole_detector_recolor_1600.pt

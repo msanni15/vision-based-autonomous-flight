@@ -6,7 +6,7 @@ They are read-only: none of them modifies `il_dataset/` or any checkpoint.
 Run them from the repo root with the project environment:
 
 ```bash
-conda activate mae345-il
+conda activate crazyflie-il
 python tools/coverage.py
 ```
 
@@ -15,7 +15,7 @@ different folder (for example a fresh recording session that has not been merged
 into the dataset yet), set `IL_DATASET`:
 
 ```bash
-IL_DATASET=~/Downloads/F2026-main-6/FinalProject/imitation_data python tools/style.py
+IL_DATASET=~/Downloads/imitation_data python tools/style.py
 ```
 
 ## Scoring a policy

@@ -14,7 +14,7 @@ Each sample is a dict:
 Things this loader takes care of, so every consumer gets the same thing:
   * Crop. Every image must cover the same rows of the receiver's 640x480
     frame, in training AND in flight. Demos are recorded at crop 80 by default,
-    but some may have needed more (e.g. the staff demos in il_dataset/ are all
+    but some may have needed more (e.g. the original demos in il_dataset/ are all
     at 110). By default (`crop_top=None`) the loader uses the LARGEST crop
     among the trials and crops the rest down to it on load. The crop used is
     saved with the model so flying applies the same one (preprocess_frame).
@@ -74,11 +74,11 @@ def _image_transform(image_size, augment=False, color_aug='course'):
         # Symmetric, so it doesn't interfere with the left-right mirroring.
         tf.append(transforms.RandomAffine(degrees=3, translate=(0.05, 0.08), scale=(0.95, 1.08)))
         if color_aug == 'pole-recolor':
-            # Pole hue is already varied above; keep the mild course jitter.
+            # Pole hue is already varied above; keep the mild default jitter.
             tf.append(transforms.ColorJitter(brightness=0.3, contrast=0.3,
                                              saturation=0.3, hue=0.05))
         elif color_aug == 'strong':
-            # Two of the four demo-day flights change the obstacle colour or the
+            # Two of the four evaluation flights change the obstacle colour or the
             # lighting, and hue=0.05 only ever shows the model blue poles. Widening
             # the jitter and dropping colour entirely 20% of the time pushes the
             # policy towards pole SHAPE. Training only: preprocess_frame() below
@@ -179,7 +179,7 @@ class CrazyflieILDataset(Dataset):
             normalize_actions: Standardize the continuous action vector
             augment: Color jitter + label-consistent mirroring (training only)
             color_aug: 'course' (the original hue=0.05 jitter) or 'strong'
-                       (wide jitter + random grayscale) for the demo-day
+                       (wide jitter + random grayscale) for the evaluation
                        colour and lighting flights. Only used when augment=True.
             trim_preroll: Also drop a pure-sideways "get into position" run at
                        the start of a trial, before the first forward command.
@@ -316,7 +316,7 @@ class CrazyflieILDataset(Dataset):
             # Some of our own demos begin with 1-3 s of pure sideways motion while
             # the pilot lines the drone up. Those frames pair the start-area view
             # with a sideways command, which teaches the policy to slide sideways
-            # instead of flying forward - and demo day scores forward progress.
+            # instead of flying forward - and evaluation scores forward progress.
             first = start
             while (first < end and data_log[first]['action'][0] == 0
                    and data_log[first]['action'][1] != 0):
@@ -347,7 +347,7 @@ class CrazyflieILDataset(Dataset):
                 end -= shift
 
         if self.merge_sideways:
-            # A pure sideways slide makes NO forward progress, and demo day scores
+            # A pure sideways slide makes NO forward progress, and evaluation scores
             # progress along X. Relabel 'slide left/right' as 'forward-left/right':
             # same steering decision, but the drone keeps advancing while it dodges.
             # Applied after the trims above, which look for the original labels.

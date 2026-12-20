@@ -20,7 +20,7 @@ def angles(trials, n_per=6):
                 if abs(deg) < 20:                   # near-horizontal structures only
                     out.append(deg)
     return out
-for label, trials in (("STAFF 1-38", list(range(1,39))), ("OURS 39-65", list(range(39,66)))):
+for label, trials in (("ORIGINAL 1-38", list(range(1,39))), ("OURS 39-65", list(range(39,66)))):
     a=angles(trials)
     a_sorted=sorted(a)
     med=a_sorted[len(a)//2]

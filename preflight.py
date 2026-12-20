@@ -1,7 +1,7 @@
 """Check everything that has to be true before a flight, and say what is not.
 
 Run this before each session. Every failure it catches is one you would
-otherwise find with a drone in the air or a class waiting.
+otherwise find with a drone in the air or people waiting.
 
     python preflight.py --camera 0 --checkpoint policy_25ep.pt --group 1
 

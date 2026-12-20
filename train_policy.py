@@ -1,4 +1,4 @@
-"""Train a camera-only Crazyflie policy on the staff demonstrations and our own."""
+"""Train a camera-only Crazyflie policy on the original demonstrations and our own."""
 
 import argparse
 import json
@@ -16,10 +16,10 @@ from frame_history import with_frame_history
 
 IMAGE_SIZE = (72, 128)
 ARCHITECTURES = ("small-cnn", "mobilenet-v3-small", "mobilenet-v3-small-spatial")
-# Trials 1-38 are the staff recordings; anything above is ours.
+# Trials 1-38 are the original recordings; anything above is ours.
 LAST_STAFF_TRIAL = 38
-# The eight staff flights held out by every run recorded in TRAINING.md, so a
-# staff-only run still reproduces those numbers.
+# The eight original flights held out by every run recorded in TRAINING.md, so a
+# original-set run still reproduces those numbers.
 STAFF_VAL_TRIALS = (1, 13, 14, 23, 24, 29, 36, 38)
 OUR_VAL_FRACTION = 0.2
 
@@ -418,7 +418,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--trials", help="Trials to use, e.g. 1-65 or 1-38,45 (default: every trial in --data)")
     parser.add_argument("--val-trials", help="Whole trials to hold out, e.g. 39-65 "
-                                             "(default: the eight staff holdouts plus 20%% of ours)")
+                                             "(default: the eight original holdouts plus 20%% of ours)")
     parser.add_argument("--color-aug", choices=("course", "strong", "pole-recolor"),
                         default="course",
                         help="Training-only colour augmentation. 'strong' widens the jitter and "
@@ -434,7 +434,7 @@ if __name__ == "__main__":
                              "shifted. Try 2, 4 or 6 (0.1-0.3 s at 20 Hz)")
     parser.add_argument("--merge-sideways", action="store_true",
                         help="Relabel pure sideways slides as forward diagonals: a slide makes "
-                             "no progress along X, which is what demo day scores")
+                             "no progress along X, which is what evaluation scores")
     parser.add_argument("--trim-preroll", action="store_true",
                         help="Drop the pure-sideways line-up run at the start of a demo")
     parser.add_argument("--drop-hover", action="store_true",

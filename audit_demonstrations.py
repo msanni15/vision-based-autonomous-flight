@@ -49,7 +49,7 @@ def main(data_dir):
         if not moving:
             print(f"Skipping {folder.name}: no movement commands")
             continue
-        # Match the course loader: keep mid-trial hover, trim only the ends.
+        # Match the project loader: keep mid-trial hover, trim only the ends.
         log = log[moving[0]:moving[-1] + 1]
         actions = [tuple(round(value, 3) for value in row["action"]) for row in log]
         trial_counts = Counter(actions)

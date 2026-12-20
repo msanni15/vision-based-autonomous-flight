@@ -1,4 +1,4 @@
-"""Fine-tune a COCO-pretrained SSDLite MobileNet detector on staff pole boxes."""
+"""Fine-tune a COCO-pretrained SSDLite MobileNet detector on original pole boxes."""
 
 import argparse
 import json

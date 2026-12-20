@@ -1,4 +1,4 @@
-"""Replay an image-region pole alert through whole recorded staff flights."""
+"""Replay an image-region pole alert through whole recorded original flights."""
 
 import argparse
 from collections import Counter, defaultdict

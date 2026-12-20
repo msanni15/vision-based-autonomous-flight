@@ -7,7 +7,7 @@ dagger_data/
 *.zip
 
 # Trained weights ARE tracked. They are about 6 MB each, nowhere near
-# GitHub's 100 MB limit, and committing them means a teammate can clone and
+# GitHub's 100 MB limit, and committing them means anyone can clone and
 # fly without retraining -- and that losing a laptop costs nothing but the
 # demos. Scratch runs are still ignored: their results live in TRAINING.md,
 # which is the part worth keeping.

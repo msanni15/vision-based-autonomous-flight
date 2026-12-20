@@ -10,7 +10,7 @@ The goal is to fly the Crazyflie through the indoor pole course using its forwar
 
 ### The dataset
 
-`il_dataset/` holds **87 flights**: staff trials 1–38 on blue poles, our trials 39–65 on pink, and our trials 66–87 on a layout mixing both colors. About 27,100 frames once idle time at each end is trimmed — 26,500 as the training loader counts them, which trims slightly more aggressively. All recorded at `crop_top=110`, no missing images. `audit_demonstrations.py` regenerates [DATASET_REPORT.md](DATASET_REPORT.md).
+`il_dataset/` holds **87 flights**: original trials 1–38 on blue poles, our trials 39–65 on pink, and our trials 66–87 on a layout mixing both colors. About 27,100 frames once idle time at each end is trimmed — 26,500 as the training loader counts them, which trims slightly more aggressively. All recorded at `crop_top=110`, no missing images. `audit_demonstrations.py` regenerates [DATASET_REPORT.md](DATASET_REPORT.md).
 
 ### Getting the dataset
 
@@ -22,7 +22,7 @@ To get the images:
 
 | Trials | Size | Where from |
 | --- | ---: | --- |
-| 1–38 | 1192 MB | The course staff dataset. Download it again from the course materials. |
+| 1–38 | 1192 MB | The original dataset, shared separately. |
 | 39–87 | 1902 MB | Ours. Ask Antonia — shared by Drive or a USB drive. |
 
 Unpack both into `il_dataset/` as `trial_01` … `trial_87`. Check it with
@@ -52,7 +52,7 @@ The reason is visible in the demonstrations. **47 of 87 flights never cross the 
 Everything in this list was measured, and the numbers are written up in
 [TRAINING.md](TRAINING.md).
 
-**Data.** Grew the dataset from the 38 staff flights to 87 by flying 49 of our
+**Data.** Grew the dataset from the 38 original flights to 87 by flying 49 of our
 own — trials 39–87, across two pole colours. Audited all 87 for missing images,
 crop size, brightness and command mix. Measured what the demonstrations cover
 and, more usefully, what they do not.
@@ -113,7 +113,7 @@ the network.
    frames marked `"intervention": true` over the whole trial.
 
 2. **Record the demos the dataset is missing.** Four batches of about ten, each
-   closing a gap the tools measured or covering a demo-day condition:
+   closing a gap the tools measured or covering an evaluation condition:
    forced-middle layouts (nothing in the dataset threads between two poles),
    off-centre starts (only 7 of 87), lights partly off (no dim flight exists at
    all), and a third pole colour — the policy has only ever seen blue and pink,
@@ -123,17 +123,16 @@ the network.
 
 3. **Fly "always forward" once, as the real floor.** The offline gap is 0.660
    against 0.643, so the honest question is whether the policy beats a brick *in
-   the air*. It is also the most convincing single number available for the
-   slides.
+   the air*. It is also the most convincing single number available.
 
 4. **Bench-check the drone.** The pilot reported a leftward pull;
    `tools/drift.py` found no net drift in the data (−0.005 m/s during steady
    forward flight), so if the pull is real it is trim or propellers, not
    something the policy learned.
 
-5. **Rehearse the 20-minute slot**, then four or five slides.
+5. **Rehearse the full evaluation run.**
 
-Scoring on demo day is the percentage of the course covered along X before a
+Scoring in evaluation is the percentage of the course covered along X before a
 collision, averaged over the best three of four flights — two nominal, one with
 changed lighting, one with a different pole colour. Coverage along X is why
 `--merge-sideways` exists: `tools/coverage.py` found 2,682 frames across the 87
@@ -142,23 +141,23 @@ That is about 26.8 m of course never travelled.
 
 ## Get the baseline running
 
-1. Follow the environment and dataset setup in the [course README](README.md). Put the extracted staff data at `il_dataset/trial_01` through `il_dataset/trial_38` in this repository. Each trial contains `images/`, `data_log.json`, and `metadata.json`.
-2. From the repository root, activate the `mae345-il` environment and run the commands below. Skip training if you already have the original `staff_policy.pt` checkpoint. The staff images and weights are local files, so a GitHub checkout needs the course dataset and either a copy of the checkpoint or a training run.
+1. Follow the environment and dataset setup in the [project README](README.md). Put the extracted original data at `il_dataset/trial_01` through `il_dataset/trial_38` in this repository. Each trial contains `images/`, `data_log.json`, and `metadata.json`.
+2. From the repository root, activate the `crazyflie-il` environment and run the commands below. Skip training if you already have the original `staff_policy.pt` checkpoint. The original images and weights are local files, so a GitHub checkout needs the project dataset and either a copy of the checkpoint or a training run.
 
 ```sh
-conda activate mae345-il
+conda activate crazyflie-il
 python train_policy.py --output staff_policy.pt
 python evaluate_avoidance.py --review staff_onset_review.csv staff_policy.pt
 ```
 
-This replay command gives the existing pilot-agreement metrics and uses the older scene-only CSV. For course concepts and demo-day scoring, see [COURSE_REFERENCES.md](COURSE_REFERENCES.md).
+This replay command gives the existing pilot-agreement metrics and uses the older scene-only CSV. For design background and evaluation scoring, see [REFERENCES.md](REFERENCES.md).
 
 ### Training on the full 87-flight dataset
 
 `train_policy.py` no longer hardcodes trials 1–38; it scans `il_dataset/` for what is present. To reproduce the current best model and score it:
 
 ```sh
-conda activate mae345-il
+conda activate crazyflie-il
 python train_policy.py --trials 1-87 --trim-preroll --pretrained \
     --architecture mobilenet-v3-small --image-size 144 256 \
     --color-aug course --device mps --workers 4 --epochs 8 \
@@ -181,7 +180,7 @@ Useful flags, all documented in [TRAINING.md](TRAINING.md#changes-to-the-trainin
 
 ## Reproduce the DINO label comparison
 
-1. **Get the reviewed DINO labels.** The labeling pass sampled 48 frames from 16 training flights. Review kept 42 frames, including 12 without visible poles. The merged file `il_dataset/dino_label_pass/reviewed_train.json` has **53 images and 128 boxes** including the original seed, plus 57 new approximate pole-base marks. The merged file, review sheets, and staff images are local. For a fresh checkout, follow the proposal, review, and export instructions. [DINO labeling workflow](CLEARANCE_RESULTS.md#dino-assisted-training-labels)
+1. **Get the reviewed DINO labels.** The labeling pass sampled 48 frames from 16 training flights. Review kept 42 frames, including 12 without visible poles. The merged file `il_dataset/dino_label_pass/reviewed_train.json` has **53 images and 128 boxes** including the original seed, plus 57 new approximate pole-base marks. The merged file, review sheets, and original images are local. For a fresh checkout, follow the proposal, review, and export instructions. [DINO labeling workflow](CLEARANCE_RESULTS.md#dino-assisted-training-labels)
 2. **Train the same lightweight detector on the seed and expanded sets.** These commands reproduce the completed 400-step comparison. The checkpoints stay local.
 
    ```sh
@@ -225,6 +224,6 @@ python fly_policy.py --camera RECEIVER_INDEX --checkpoint staff_policy.pt
 
 The first command replays recorded frames and reports the first confirmation. The second opens the receiver and prints what the policy would do, including when it would land. It leaves the radio disconnected. For a supervised run, the explicit `--fly` option also requires the radio `--group`, a measured `--min-forward` distance before the marker may trigger, and a measured `--max-forward` travel limit. Distances are in metres from stabilized hover. The loop also stops on stale receiver data, lost position updates, or timeout. Ctrl-C exits through the landing routine while flying.
 
-Offline, the detector confirmed the taped square in 33 of 38 staff recordings. Several confirmations occurred well before the pilot stopped. It gave no candidate on the interference frame flagged in [the replay worksheet](staff_action_replay_worksheet.csv). These checks use the original recorded camera and turf. The marker behavior, live latency, and touchdown position still need verification with our equipment.
+Offline, the detector confirmed the taped square in 33 of 38 original recordings. Several confirmations occurred well before the pilot stopped. It gave no candidate on the interference frame flagged in [the replay worksheet](staff_action_replay_worksheet.csv). These checks use the original recorded camera and turf. The marker behavior, live latency, and touchdown position still need verification with our equipment.
 
-The ground-plane estimate comes from tape corners and telemetry in staff footage. Recheck it with our camera and course before using projected pole positions to steer. For the earlier geometric comparison, `clearance_replay.py` also needs a `complete` flag on each case to indicate whether the review accounts for all relevant bases. Optional `bases` points use cropped image coordinates, and `tracks` lists relative paths to earlier observations. [Clearance notes](CLEARANCE_RESULTS.md) · [Partner CNN and hardware review](CNN_REVIEW.md)
+The ground-plane estimate comes from tape corners and telemetry in original footage. Recheck it with our camera and course before using projected pole positions to steer. For the earlier geometric comparison, `clearance_replay.py` also needs a `complete` flag on each case to indicate whether the review accounts for all relevant bases. Optional `bases` points use cropped image coordinates, and `tracks` lists relative paths to earlier observations. [Clearance notes](CLEARANCE_RESULTS.md) · [Partner CNN and hardware review](CNN_REVIEW.md)

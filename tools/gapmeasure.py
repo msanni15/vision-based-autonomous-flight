@@ -13,7 +13,7 @@ def load(n):
     j=len(acts)
     while j>i and acts[j-1]=="H": j-=1
     return acts[i:j]
-for label, rng in (("STAFF 1-38", range(1,39)), ("OURS 39-65", range(39,66))):
+for label, rng in (("ORIGINAL 1-38", range(1,39)), ("OURS 39-65", range(39,66))):
     for max_gap in (1,2,3):
         filled=0; total=0; events=0
         for n in rng:

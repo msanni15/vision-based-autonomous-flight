@@ -1,4 +1,4 @@
-"""Test a forward-path alert on reviewed staff footage without a radio connection."""
+"""Test a forward-path alert on reviewed original footage without a radio connection."""
 
 import argparse
 from collections import Counter

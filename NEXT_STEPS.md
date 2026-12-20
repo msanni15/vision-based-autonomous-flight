@@ -29,7 +29,7 @@ Three things are settled:
 
 **Superseded on 16 December: it has now flown.** See
 [the flight session](TRAINING.md#first-flights-16-december). The numbers above
-comes from recorded footage. Demo day scores real flights.
+comes from recorded footage. Evaluation scores real flights.
 
 ## 1. Fly it. Today if possible
 
@@ -77,7 +77,7 @@ motors.
 
 A drone that never steers, on the same course. This gives the real floor score
 and shows whether the policy beats it **in the air** rather than on a
-validation set. It is also the single most convincing number for the slides: the
+validation set. It is also the single most convincing number: the
 offline gap is only 0.660 against 0.643, so the honest question is whether that
 survives contact with a real course.
 
@@ -104,7 +104,7 @@ trial.
 ## 4. Record the demos the dataset is missing
 
 Each batch closes a gap that the tools in [tools/](tools/) actually measured, or
-covers a demo-day condition.
+covers an evaluation condition.
 
 | Batch | Size | Why |
 | --- | ---: | --- |
@@ -130,7 +130,7 @@ detector** needs no special handling for a colour change. That is true, and it
 is only true of the detector, which converts to grayscale before doing anything.
 
 **The policy is a colour network, and it has only ever seen blue and pink
-poles.** If demo day uses green or orange, that is genuinely new input. Wrapping
+poles.** If evaluation uses green or orange, that is genuinely new input. Wrapping
 a few poles in coloured paper and recording ~10 demos is the cheap fix.
 
 Best-3-of-4 scoring is also a safety net: if one flight has to be dropped, the
@@ -159,7 +159,7 @@ Two deliberate choices removed every form of "wait" from the model.
 across without advancing, which is precisely stop-and-reassess — as a forward
 diagonal. From `dataloader.py`:
 
-> A pure sideways slide makes NO forward progress, and demo day scores progress
+> A pure sideways slide makes NO forward progress, and evaluation scores progress
 > along X. Relabel 'slide left/right' as 'forward-left/right': same steering
 > decision, but the drone keeps advancing while it dodges.
 
@@ -227,7 +227,7 @@ written down.
 
 ## Open problem: two poles at the same distance, one each side
 
-**The case.** Demo day may put two obstacles at the same X from the start, one
+**The case.** Evaluation may put two obstacles at the same X from the start, one
 left and one right, so the only route is between them. We should assume it
 will.
 
@@ -237,7 +237,7 @@ all 87 demonstrations: **47 of 87 flights never cross the centreline**, only
 gap between two poles.** This is the single clearest hole in the dataset, and
 a gap in the middle is the exact manoeuvre it leaves uncovered.
 
-### Why it is hard, in the course's terms
+### Why it is hard
 
 The correct action is usually **forward** — straight down the middle. But the
 policy does not reason about a gap; it reacts to what it sees. A pole on the
@@ -298,19 +298,18 @@ one flight each. Record batch 4 regardless, since it helps every other case too.
 Keep 3 in reserve for if 1 and 2 are not enough, and only after measuring the
 combined latency.
 
-## 5. Rehearse the demo-day run
+## 5. Rehearse the evaluation run
 
-Four flights in a 20-minute slot. The slot is the only real time pressure in the
-scoring, so practise the turnaround:
+Four flights back to back. Practise the turnaround:
 
 - A fresh battery per flight, charged in advance
 - Spare propellers, and a known-good spare drone if there is one
 - The exact commands saved in a text file, ready to paste — not retyped
 - Decide in advance who flies, who watches the laptop, who resets the course
 
-## 6. Slides
+## 6. Write-up
 
-Four or five. [TRAINING.md](TRAINING.md) already has the narrative, and the
+[TRAINING.md](TRAINING.md) already has the narrative, and the
 honest results are the interesting ones:
 
 1. The task, and behaviour cloning as six (then three) discrete commands
@@ -324,6 +323,6 @@ honest results are the interesting ones:
 ## Housekeeping
 
 - **Back up `il_dataset/` trials 39–87 to Drive.** 1.9 GB, and they exist on one
-  laptop. The staff trials 1–38 can be re-downloaded; these cannot be reflown.
+  laptop. The original trials 1–38 can be re-downloaded; these cannot be reflown.
 - **Watch disk space.** Around 2.2 GB free as of 12 December, and the existing
   87 trials take 2.9 GB. Another session that size will not fit.

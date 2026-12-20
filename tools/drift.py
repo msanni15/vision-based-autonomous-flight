@@ -24,7 +24,7 @@ def runs(acts, keys):
     if r: out.append(r)
     return out
 
-for label, rng in (("STAFF 1-38", range(1,39)), ("OURS 39-65", range(39,66))):
+for label, rng in (("ORIGINAL 1-38", range(1,39)), ("OURS 39-65", range(39,66))):
     vy_by_cmd={k:[] for k in NAMES.values()}
     Lruns=[]; Rruns=[]; perflight=[]
     for n in rng:

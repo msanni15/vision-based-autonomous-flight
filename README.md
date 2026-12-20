@@ -1,18 +1,43 @@
-# Final Project: Vision-Based Obstacle Avoidance with Imitation Learning
+# Vision-Based Autonomous Flight
 
-In the final project, we will train a policy that flies the Crazyflie through an obstacle course using only its camera. The drone will take off from the start position and fly toward the goal region while avoiding obstacles. We will do this with behavior cloning, as discussed in class (Lecture 20).
+A Crazyflie drone that flies through a field of poles using only its forward camera. A neural network looks at each frame and picks a steering command, 20 times a second. It learned to do this by imitation: we recorded a person flying the course, trained the network to copy their commands, then flew the network and recorded corrections wherever it went wrong (behavior cloning plus DAgger).
 
-Main steps:
+![The drone with its camera](photos/drone_with_camera.jpg)
+
+## How it works
+
+| Part | What we used |
+| --- | --- |
+| Data | 152 recorded flights, about 46,000 labeled frames, over blue, pink and red poles |
+| Network | MobileNetV3-Small, pretrained on ImageNet, with a small steering head (about 1.5M parameters) |
+| Input | One RGB frame, 144 × 256, with the top 110 rows cropped off |
+| Output | Forward, forward-left or forward-right (hover is masked in flight) |
+| Training | Class-weighted cross-entropy, AdamW, with mirroring, shifts, lighting changes and pole recoloring |
+| In flight | A small penalty on going straight, plus a majority vote over recent decisions to stop flickering |
+| Speed | About 26 ms per decision, inside the 50 ms control step |
+
+Our final model is `run_f_colorpoles.pt`. It trained on 107 flights with another 22 held out, and its training images had the poles repainted in random colors so it would rely less on pole color. It matches the pilot's command on 66.9% of the held-out frames; always flying straight would match 61.5%. The full record of what we tried, including what didn't work, is in [TRAINING.md](TRAINING.md) and [FLIGHT_NOTES.md](FLIGHT_NOTES.md).
+
+## Quick start
+
+The trained models are in this repo, so you can fly without training anything. After the [setup](#0-setup) below, preview the policy with the radio disconnected:
+
+```
+python fly_policy.py --camera <index> --checkpoint run_f_colorpoles.pt --forward-penalty 0.1 --smooth 7
+```
+
+Add `--fly --group <radio channel> --min-forward <m> --max-forward <m>` to fly it. Run `preflight.py` first.
+
+## Workflow
 
 1. **Camera:** connect the receiver and check the picture (`camera_test.ipynb`).
 2. **Collect demos:** fly the course with the keyboard while recording (`keyboard_control_IL.py`).
 3. **Check each demo:** done automatically when you land (plots + a video of what the camera saw).
-4. **Build your dataset:** the TAs have already collected 38 demos; you can collect some more.
-5. **Train a model:** your own design, fed by `dataloader.py`.
-6. **Fly it:** run your model in a control loop. **The camera image must be processed exactly as in training.**
-7. **Present on demo day:** 4-5 slides on your technical approach.
+4. **Build the dataset:** put every demo in one folder.
+5. **Train a model:** `train_policy.py`, fed by `dataloader.py`.
+6. **Fly it:** `fly_policy.py`, or `fly_dagger.py` to record corrections as it flies. **The camera image must be processed exactly as in training.**
 
-Everything is in the final project folder of the course repo, `F2026/FinalProject/`. Run every command below from there (`cd F2026/FinalProject` first).
+Run every command below from the repository root.
 
 | File | What it is |
 | --- | --- |
@@ -20,22 +45,28 @@ Everything is in the final project folder of the course repo, `F2026/FinalProjec
 | `keyboard_control_IL.py` | Fly with the keyboard and record synchronized (image, state, action) at 20 Hz. Its control loop provides an example of reading the camera while flying |
 | `analyze_il_data.py` | Checks a demo and makes plots + a video of the camera images. Runs automatically after each demo |
 | `dataloader.py` | PyTorch `Dataset`/`DataLoader` over a folder of demos, plus `preprocess_frame` for flight time |
-| `il_dataset.zip` | 38 demos recorded by the course staff (1.2 GB). Not in the repo: [download from Google Drive](https://drive.google.com/file/d/1hgEG0j39_dQzKIepr9XRy3im8qH9uI3t/view?usp=drive_link) |
+| `train_policy.py` | Trains the steering network |
+| `fly_policy.py` | Previews or flies a trained model |
+| `fly_dagger.py` | Flies a trained model while recording the pilot's corrections |
+| `preflight.py` | Checks camera, model, radio and battery before a flight |
+| `tools/` | Scripts for auditing the data and scoring models |
+| `il_dataset/` | The recorded flights. Too large for GitHub, so not included |
 
 ## 0. Setup
 
-Data collection and the notebook run in the `mae345` env, with two extra packages:
+Data collection and the notebook run in the `crazyflie` env:
 
 ```
-conda activate mae345
-pip install cflib pynput
+conda create -n crazyflie python=3.11
+conda activate crazyflie
+pip install cflib pynput opencv-python numpy matplotlib pillow jupyterlab
 ```
 
-Training needs PyTorch, which conflicts with the `mae345` env, so make a second env. It also needs cflib and pynput, so you can fly your trained model from it:
+Training needs PyTorch, so make a second env. It also needs cflib and pynput, so you can fly your trained model from it:
 
 ```
-conda create -n mae345-il python=3.11
-conda activate mae345-il
+conda create -n crazyflie-il python=3.11
+conda activate crazyflie-il
 pip install torch torchvision opencv-python numpy matplotlib cflib pynput
 ```
 
@@ -46,7 +77,7 @@ pip install torch torchvision opencv-python numpy matplotlib cflib pynput
 ## 1. Camera: `camera_test.ipynb`
 
 ```
-conda activate mae345
+conda activate crazyflie
 jupyter lab
 ```
 
@@ -68,14 +99,14 @@ Every demo is a complete run: take off from the nominal start position and fly t
 From a terminal (the keyboard listener doesn't work inside Jupyter):
 
 ```
-conda activate mae345
+conda activate crazyflie
 python keyboard_control_IL.py --group <your drone's radio channel> --camera <index from Part 1>
 ```
 
 - **Trial number:** you're asked for one (number them 1, 2, 3, …). Existing trials are listed, and you're asked before one is overwritten.
 - **Setup wait:** wait for "Connected!" and "Estimator converged", with the drone flat and still.
 - **Recording:** press `u`. The drone takes off, hovers 3 s, and **recording starts automatically**. Fly the course, then press `l` to save and land.
-- **Where it goes:** demos are saved to `F2026/FinalProject/imitation_data/trial_XX/`. Use `--out <folder>` to save somewhere else.
+- **Where it goes:** demos are saved to `vision-based-autonomous-flight/imitation_data/trial_XX/`. Use `--out <folder>` to save somewhere else.
 
 **Keys** (velocity 0.2 m/s, yaw rate 45°/s):
 
@@ -95,7 +126,7 @@ Keys go to the script even when the terminal isn't focused, so don't type into o
 
 ### Tips for good demos
 
-The model can only be as consistent as your demos. These are some things that the TAs learned from collecting data:
+The model can only be as consistent as your demos. Some things that help:
 
 - **Pick one way of avoiding obstacles and stick to it.** Holding `w`+`a` / `w`+`d` to curve around an obstacle while still moving forward works well. If you sometimes curve and sometimes stop and slide sideways, the same image gets two different labels.
 - **Stay at the takeoff height and keep facing forward.** Climbing (`space`/`c`), turning (`q`/`e`) and backing up (`s`) produce camera views and commands your policy will rarely see. Avoid them unless you plan to use them on purpose.
@@ -134,15 +165,8 @@ trial_XX/
 - **state:** `x, y, z, vx, vy, vz, roll, pitch, yaw`, from the Flow deck and the drone's estimator.
 - **action:** the command you were sending, `[vx, vy, vz, yaw_rate]` in m/s and deg/s.
 
-1. **Download the staff demos:** [`il_dataset.zip`](https://drive.google.com/file/d/1hgEG0j39_dQzKIepr9XRy3im8qH9uI3t/view?usp=drive_link) (1.2 GB, Google Drive, Princeton login), then move it into `F2026/FinalProject/` and unzip it there:
-
-   ```
-   mv ~/Downloads/il_dataset.zip .
-   unzip il_dataset.zip
-   ```
-
-   This gives `F2026/FinalProject/il_dataset/trial_01` … `trial_38`. If your browser already unzipped it (Safari does), move the `il_dataset` folder from `~/Downloads` instead. The staff demos are recorded at crop 110 and come from several pilots, steering styles and pole layouts. Watch a few of their videos: `python analyze_il_data.py il_dataset/trial_01`, then open `il_dataset/trial_01/trajectory.mp4`.
-2. **Copy your demos in** after the staff ones: your `trial_01` becomes `trial_39`, your `trial_02` becomes `trial_40`, and so on. The data loader reads one folder. This copies every demo in `imitation_data/` (your originals stay where they are):
+1. **Start from the original demos:** trials 01–38 were recorded by other pilots and given to us as a starting set. Put them in `il_dataset/` as `trial_01` … `trial_38`. They are recorded at crop 110 and come from several pilots, steering styles and pole layouts. The images aren't in this repo.
+2. **Copy your demos in** after the original ones: your `trial_01` becomes `trial_39`, your `trial_02` becomes `trial_40`, and so on. The data loader reads one folder. This copies every demo in `imitation_data/` (your originals stay where they are):
 
    ```
    i=39; for d in imitation_data/trial_*; do cp -r "$d" "il_dataset/trial_$i"; i=$((i+1)); done
@@ -151,20 +175,20 @@ trial_XX/
    When you're done, the folder looks like this:
 
    ```
-   F2026/FinalProject/
+   vision-based-autonomous-flight/
      dataloader.py, keyboard_control_IL.py, ...
      imitation_data/   trial_01, trial_02, ...         your demos, as recorded
-     il_dataset/       trial_01 ... trial_38 (staff)   what you train on
+     il_dataset/       trial_01 ... trial_38 (original)  what you train on
                        trial_39, trial_40, ... (yours)
    ```
 
-3. **Check the result:** `python dataloader.py` (in `mae345-il`) loads everything and prints the action set and how often each action occurs. It also checks that flight-time preprocessing matches training (step 6).
+3. **Check the result:** `python dataloader.py` (in `crazyflie-il`) loads everything and prints the action set and how often each action occurs. It also checks that flight-time preprocessing matches training (step 6).
 
-**Mixed crops:** every image has to cover the same part of the camera frame, so the loader crops every demo to the **largest** crop in the folder. With the staff demos that's 110, so your crop-80 demos lose 30 more rows when loaded. Nothing changes on disk. Removed rows can't be put back, so you can't train at a smaller crop than any demo was recorded with.
+**Mixed crops:** every image has to cover the same part of the camera frame, so the loader crops every demo to the **largest** crop in the folder. With the original demos that's 110, so your crop-80 demos lose 30 more rows when loaded. Nothing changes on disk. Removed rows can't be put back, so you can't train at a smaller crop than any demo was recorded with.
 
 ## 5. Train a model
 
-The model and training loop are yours to design. The data loader gives you batches:
+`train_policy.py` is our training script; [TRAINING.md](TRAINING.md) has the options and results. To use the data loader in a model of your own:
 
 ```python
 from dataloader import create_dataloaders
@@ -185,7 +209,7 @@ What the loader does for you:
 - **Augmentation (training only):** small shifts and color jitter. It also mirrors images left-right and **mirrors the labels with them** (left becomes right). Flipping only the image would teach the wrong direction.
 - **Validation:** uses the training set's normalization and action set.
 
-**Discrete actions:** the keyboard only produces a handful of distinct commands (forward, forward-left, slide right, ...), listed in `train_loader.dataset.action_set`. You can treat the problem as classification over those (`action_class`), or as regression on `action`. Which works better is a design choice worth exploring. 
+**Discrete actions:** the keyboard only produces a handful of distinct commands (forward, forward-left, slide right, ...), listed in `train_loader.dataset.action_set`. You can treat the problem as classification over those (`action_class`), or as regression on `action`. We used classification.
 
 **When you save your model, save the data settings with it:**
 
@@ -220,21 +244,14 @@ mc.start_linear_motion(vx, vy, vz, yaw_rate)
 
 - **Normalized targets:** if you trained on normalized actions (`normalize_actions=True`), undo it before sending: `action * stats['action_stats']['std'] + stats['action_stats']['mean']`. If your model also takes the state, normalize it with `stats['state_stats']` the same way.
 - **Any processing you add in training** (a different crop, image size, grayscale, ...) has to happen at flight time too. Put it in one function and call it from both places.
-- **The control loop:** `keyboard_control_IL.py` shows how to connect, arm (`send_arming_request`), set up the PID controller, take off, send velocity commands at 20 Hz and land. Your flight script can follow the same structure, with the model in place of the keyboard.
+- **The control loop:** `keyboard_control_IL.py` shows how to connect, arm (`send_arming_request`), set up the PID controller, take off, send velocity commands at 20 Hz and land. `fly_policy.py` follows the same structure, with the model in place of the keyboard.
 - **Landing:** your demos stop recording when you press `l`, so a policy trained on them never sees a landing and can't learn when to land. Decide that in your flight script. One option: land once the drone's position estimate (`stateEstimate.x`, logged as in `keyboard_control_IL.py`) shows it has flown as far forward as your demos did.
 - **Safety:** always keep a way to land at once (e.g. Ctrl-C → `mc.land()`) and a time limit on the loop.
 
-## 7. Demo day: flights
+## 7. How we evaluate a policy
 
-See slides 29-30 of Lecture 20 for details on how your flights will be scored. As mentioned there, you will have two flights under nominal conditions, 1 flight under a lighting change, and 1 flight with different colored obstacles.
+Each flight is scored by how far along the course (X) the drone gets before a collision. We test new pole layouts, changed lighting and pole colors that are rare in the training data.
 
-## 8. Demo day: 4–5 slides
+## License
 
-Along with flying your policy on demo day, present **4–5 slides** on your technical approach. For example:
-
-- **Model:** neural network architecture, inference latency, etc.
-- **Data:** how many additional demos you collected, how you flew them, and anything you filtered, cleaned, or weighted.
-- **Training:** loss, data augmentation, how long you trained, and how you picked the final checkpoint.
-- **What you tried:** the alternatives you compared, what didn't work, and how the final model does in flight.
-
-We hope you enjoy the project! 
+[MIT](LICENSE)

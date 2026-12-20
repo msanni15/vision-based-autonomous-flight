@@ -1,18 +1,17 @@
 """
 Keyboard-controlled Crazyflie drone with data logging for imitation learning.
 Captures: camera images, drone state estimates, and actions at each timestep.
-Created for MAE345
 
-Adapted from F2024-dev for the F2026 Crazyflie 2.1 Brushless + Skydroid 5.8G camera:
+Adapted for the Crazyflie 2.1 Brushless + Skydroid 5.8G camera:
   - the drone is ARMED before takeoff (cf.platform.send_arming_request) -- without it
     the brushless motors silently never spin -- and disarmed after landing
-  - PID controller + Kalman reset + wait-for-estimator before flying, as in the F2026 labs
+  - PID controller + Kalman reset + wait-for-estimator before flying
   - recording starts automatically after the 3 s post-takeoff hover and stops when you
     land, before the descent; 'l' saves the demo, 'n' discards it
   - 'esc' = emergency stop (disarm + cut motors)
   - group / camera / crop / rate can be set on the command line (run with --help)
 
-Run from a terminal (not Jupyter), with the mae345 env active:
+Run from a terminal (not Jupyter), with the crazyflie env active:
     python keyboard_control_IL.py --group <radio channel> --camera <index>
 """
 
@@ -500,7 +499,7 @@ class KeyboardDroneWithLogging:
             time.sleep(dt)
 
 
-# Determine initial position (same as the F2026 Lab 2 / Lab 5 flight cells):
+# Determine initial position:
 def wait_for_position_estimator(scf):
     print('Waiting for estimator to find position...')
 
@@ -538,7 +537,7 @@ def wait_for_position_estimator(scf):
                 break
 
 
-# Initialize controller (same as the F2026 labs):
+# Initialize controller:
 def set_PID_controller(scf):
     print('Initializing PID Controller')
     scf.cf.param.set_value('stabilizer.controller', '1')
@@ -707,7 +706,7 @@ def main():
         with SyncCrazyflie(URI, cf=Crazyflie(rw_cache='./cache')) as scf:
             print("Connected!")
 
-            # PID controller + Kalman reset, as in the F2026 labs. Drone must be
+            # PID controller + Kalman reset. Drone must be
             # sitting flat and still on the ground while this runs.
             set_PID_controller(scf)
 

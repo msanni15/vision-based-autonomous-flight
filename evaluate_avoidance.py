@@ -1,4 +1,4 @@
-"""Replay held-out staff frames and measure early steering decisions."""
+"""Replay held-out original frames and measure early steering decisions."""
 
 import argparse
 from collections import Counter

@@ -41,8 +41,8 @@ confusing error to debug. Anaconda Prompt avoids it entirely.)
 git clone https://github.com/msanni15/vision-based-autonomous-flight.git
 cd vision-based-autonomous-flight
 
-conda create -n mae345-il python=3.11 -y
-conda activate mae345-il
+conda create -n crazyflie-il python=3.11 -y
+conda activate crazyflie-il
 pip install torch torchvision opencv-python numpy cflib pynput Pillow
 pip install jupyterlab matplotlib
 ```
@@ -127,16 +127,16 @@ the drone react a third of a second late. It flies visibly worse.
 The repository has a notebook for exactly this.
 
 ```bat
-conda activate mae345-il
+conda activate crazyflie-il
 cd %USERPROFILE%\vision-based-autonomous-flight
 jupyter lab
 ```
 
 That opens in your browser. Open **`camera_test.ipynb`**.
 
-The notebook was written for the earlier teleop script and mentions the `mae345`
+The notebook was written for the earlier teleop script and mentions the `crazyflie`
 environment and `keyboard_control_IL.py`. Ignore those bits -- you only need
-Parts 1, 2 and 3, and you should run them in `mae345-il`.
+Parts 1, 2 and 3, and you should run them in `crazyflie-il`.
 
 ### Part 1 of the notebook -- find the index
 
@@ -491,8 +491,8 @@ however small. The log is worth nearly as much as the images.
 :: once, at home, in Anaconda Prompt
 git clone https://github.com/msanni15/vision-based-autonomous-flight.git
 cd vision-based-autonomous-flight
-conda create -n mae345-il python=3.11 -y
-conda activate mae345-il
+conda create -n crazyflie-il python=3.11 -y
+conda activate crazyflie-il
 pip install torch torchvision opencv-python numpy cflib pynput Pillow
 pip install jupyterlab matplotlib
 :: then: Zadig with libusb-win32 (1.2), power mode (1.4)

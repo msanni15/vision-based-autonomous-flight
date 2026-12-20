@@ -111,7 +111,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-dir", required=True, type=Path, help="Local NVIDIA SegFormer checkpoint")
     parser.add_argument("--data", type=Path, default=Path("il_dataset"))
-    parser.add_argument("--out", required=True, type=Path, help="Local output folder for staff frame overlays")
+    parser.add_argument("--out", required=True, type=Path, help="Local output folder for original frame overlays")
     parser.add_argument("--size", nargs=2, type=int, default=(512, 512), metavar=("HEIGHT", "WIDTH"))
     parser.add_argument(
         "worksheets", type=Path, nargs="*",

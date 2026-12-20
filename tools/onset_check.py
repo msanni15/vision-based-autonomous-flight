@@ -7,7 +7,7 @@ steering when the label says forward, and again for going straight when the
 label has caught up. `evaluate_avoidance.py` has the same blind spot -- it only
 looks forward from each onset, so earliness earns nothing.
 
-This scores the thing demo day actually rewards: for each steering manoeuvre
+This scores the thing evaluation actually rewards: for each steering manoeuvre
 the pilot made, did the policy steer the same way anywhere near it, and how
 early or late. Turning early is credited, not punished.
 

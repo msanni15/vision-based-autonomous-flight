@@ -1,4 +1,4 @@
-"""Propose and review new COCO pole labels from local staff training frames."""
+"""Propose and review new COCO pole labels from local original training frames."""
 
 import argparse
 import json

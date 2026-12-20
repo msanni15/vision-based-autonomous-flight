@@ -1,4 +1,4 @@
-"""Compare a fixed image region and two floor fits on reviewed staff clips."""
+"""Compare a fixed image region and two floor fits on reviewed original clips."""
 
 import argparse
 from collections import Counter
