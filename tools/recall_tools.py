@@ -35,6 +35,10 @@ def evaluate(ckpt_path, data=None,
         merge = not any(a[0] == 0 and a[1] != 0 for a in actions)
         opts = {"merge_sideways": merge, "trim_preroll": True}
         print(f"  (no data_options in checkpoint; inferring merge_sideways={merge})")
+    # A --drop-hover checkpoint has no hover class, so the validation loader must
+    # drop those frames too or its label indices will not line up with the
+    # model's outputs.
+    drop_hover = opts.get("drop_hover", not hover_idx)
 
     # frame_stride stays at 1 here whatever training used, so every model is
     # scored on all of the held-out frames and the numbers stay comparable.
@@ -42,7 +46,8 @@ def evaluate(ckpt_path, data=None,
                                 batch_size=128, image_size=tuple(stats["image_size"]),
                                 num_workers=2, normalize_states=False,
                                 merge_sideways=opts["merge_sideways"],
-                                trim_preroll=opts["trim_preroll"])
+                                trim_preroll=opts["trim_preroll"],
+                                drop_hover=drop_hover)
     L, P = [], []
     with torch.inference_mode():
         for batch in val:

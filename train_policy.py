@@ -140,11 +140,36 @@ def build_policy(architecture, num_actions, num_frames=1, pretrained=False):
         return CameraPolicy(num_actions, num_frames=num_frames)
     if architecture == "mobilenet-v3-small-spatial" and num_frames == 1:
         return ColumnPolicy(num_actions, pretrained=pretrained)
-    if architecture != "mobilenet-v3-small" or num_frames != 1:
+    if architecture != "mobilenet-v3-small":
         raise ValueError(f"Unsupported policy configuration: {architecture}, {num_frames} frames")
     weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1 if pretrained else None
     model = mobilenet_v3_small(weights=weights)
     model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, num_actions)
+    if num_frames > 1:
+        widen_stem(model, num_frames)
+    return model
+
+
+def widen_stem(model, num_frames):
+    """Let MobileNetV3's first convolution take `num_frames` stacked RGB frames.
+
+    The ImageNet kernel is tiled across the stack and divided by `num_frames`, so
+    the stem's response to a still scene is what it was for one frame and the
+    pretrained features stay usable. That initialization is the temporal MEAN of
+    the stack, which carries no motion at all, so the widened stem is a new layer
+    and must be trained: left frozen it would hand the rest of the network a
+    motion-blurred average and the frame history would be worthless.
+    """
+    stem = model.features[0][0]
+    wide = nn.Conv2d(stem.in_channels * num_frames, stem.out_channels,
+                     kernel_size=stem.kernel_size, stride=stem.stride,
+                     padding=stem.padding, dilation=stem.dilation,
+                     groups=stem.groups, bias=stem.bias is not None)
+    with torch.no_grad():
+        wide.weight.copy_(stem.weight.repeat(1, num_frames, 1, 1) / num_frames)
+        if stem.bias is not None:
+            wide.bias.copy_(stem.bias)
+    model.features[0][0] = wide
     return model
 
 
@@ -263,7 +288,8 @@ def main(args):
         batch_size=args.batch_size, image_size=tuple(args.image_size), num_workers=args.workers,
         normalize_states=False, color_aug=args.color_aug, trim_preroll=args.trim_preroll,
         merge_sideways=args.merge_sideways, frame_stride=args.frame_stride,
-        label_shift=args.label_shift,
+        label_shift=args.label_shift, drop_hover=args.drop_hover,
+        drop_yaw=args.drop_yaw,
     )
     if args.onset_weight > 1:
         train_loader = onset_weighted_loader(train_loader, args.onset_weight, args.seed)
@@ -273,10 +299,20 @@ def main(args):
     model = build_policy(
         args.architecture, num_actions, num_frames=len(frame_offsets), pretrained=args.pretrained,
     ).to(device)
+    # A stacked-frame stem is a new layer, not a pretrained one: freeze it and the
+    # stack collapses to its temporal average (see widen_stem), so it trains from
+    # the first epoch alongside the new command layer.
+    new_stem = (args.pretrained and len(frame_offsets) > 1
+                and args.architecture == "mobilenet-v3-small")
     if args.pretrained:
         model.requires_grad_(False)
         model.classifier[-1].requires_grad_(True)
-        optimizer = torch.optim.AdamW(model.classifier[-1].parameters(), lr=0.001)
+        head = list(model.classifier[-1].parameters())
+        if new_stem:
+            model.features[0].requires_grad_(True)
+            head += list(model.features[0].parameters())
+            print("Stacked-frame stem is trained from epoch 1", flush=True)
+        optimizer = torch.optim.AdamW(head, lr=0.001)
     else:
         optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
 
@@ -315,6 +351,8 @@ def main(args):
                 model.features.eval()
             else:
                 model.features[:-3].eval()
+            if new_stem:
+                model.features[0].train()
         total_action_loss = 0.0
         total_weight = 0.0
         total_direction_loss = 0.0
@@ -361,7 +399,9 @@ def main(args):
                                  "merge_sideways": args.merge_sideways,
                                  "trim_preroll": args.trim_preroll,
                                  "frame_stride": args.frame_stride,
-                                 "label_shift": args.label_shift},
+                                 "label_shift": args.label_shift,
+                                 "drop_hover": args.drop_hover,
+                                 "drop_yaw": args.drop_yaw},
             }, temp_path)
             temp_path.replace(args.output)
 
@@ -379,9 +419,12 @@ if __name__ == "__main__":
     parser.add_argument("--trials", help="Trials to use, e.g. 1-65 or 1-38,45 (default: every trial in --data)")
     parser.add_argument("--val-trials", help="Whole trials to hold out, e.g. 39-65 "
                                              "(default: the eight staff holdouts plus 20%% of ours)")
-    parser.add_argument("--color-aug", choices=("course", "strong"), default="course",
+    parser.add_argument("--color-aug", choices=("course", "strong", "pole-recolor"),
+                        default="course",
                         help="Training-only colour augmentation. 'strong' widens the jitter and "
-                             "adds random grayscale for the colour and lighting flights")
+                             "adds random grayscale for the colour and lighting flights. "
+                             "'pole-recolor' repaints just the poles a random colour and leaves "
+                             "the rest of the room alone")
     parser.add_argument("--frame-stride", type=int, default=1,
                         help="Train on every Nth frame. At 20 Hz neighbouring frames are near "
                              "duplicates, so N=2 roughly halves epoch time")
@@ -394,6 +437,14 @@ if __name__ == "__main__":
                              "no progress along X, which is what demo day scores")
     parser.add_argument("--trim-preroll", action="store_true",
                         help="Drop the pure-sideways line-up run at the start of a demo")
+    parser.add_argument("--drop-hover", action="store_true",
+                        help="Drop every hover frame, so hover is not a class. fly_policy.py "
+                             "masks hover to -inf anyway, so any probability the model puts "
+                             "there is wasted exactly when it is least certain")
+    parser.add_argument("--drop-yaw", action="store_true",
+                        help="Drop every frame whose command has a nonzero vertical or yaw-rate "
+                             "component. fly_policy.py refuses a checkpoint whose action set is "
+                             "not purely horizontal, so a few yaw frames make the model unflyable")
     parser.add_argument("--architecture", choices=ARCHITECTURES, default="small-cnn")
     parser.add_argument("--pretrained", action="store_true",
                         help="Initialize MobileNetV3-Small with ImageNet weights")
@@ -407,8 +458,6 @@ if __name__ == "__main__":
     parser.add_argument("--direction-loss-weight", type=float, default=0.0,
                         help="Weight of the optional left/no lateral motion/right loss")
     args = parser.parse_args()
-    if args.architecture == "mobilenet-v3-small" and args.frame_history:
-        parser.error("MobileNetV3-Small takes a single RGB frame")
     if args.pretrained and not args.architecture.startswith("mobilenet-v3-small"):
         parser.error("--pretrained requires a mobilenet-v3-small architecture")
     if args.freeze_epochs is None:
@@ -419,6 +468,11 @@ if __name__ == "__main__":
         parser.error("direction loss weight must be finite and nonnegative")
     if not np.isfinite(args.onset_weight) or args.onset_weight < 1:
         parser.error("onset weight must be finite and at least 1")
+    if (args.drop_hover or args.drop_yaw) and args.onset_weight > 1:
+        # onset_weighted_loader walks each trial's frames in order and assumes
+        # every one of them is a sample; dropping hover frames breaks that
+        # alignment and would boost the wrong frames.
+        parser.error("--drop-hover / --drop-yaw cannot be combined with --onset-weight")
     if min(args.epochs, args.batch_size, args.threads, *args.image_size) < 1 or args.workers < 0:
         parser.error("epochs, batch size and threads must be positive, and workers nonnegative")
     if args.output is None:

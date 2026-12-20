@@ -54,20 +54,30 @@ ACTION_KEYS = ['vx', 'vy', 'vz', 'yaw_rate']
 MIRROR_STATE = np.array([1, -1, 1, 1, -1, 1, -1, 1, -1], dtype=np.float32)  # y, vy, roll, yaw
 MIRROR_ACTION = np.array([1, -1, 1, -1], dtype=np.float32)                  # vy, yaw_rate
 
-COLOR_AUGMENTATIONS = ('course', 'strong')
+COLOR_AUGMENTATIONS = ('course', 'strong', 'pole-recolor')
 
 
 def _image_transform(image_size, augment=False, color_aug='course'):
     if color_aug not in COLOR_AUGMENTATIONS:
         raise ValueError(f"color_aug must be one of {COLOR_AUGMENTATIONS}, got {color_aug!r}")
-    tf = [transforms.ToPILImage(), transforms.Resize(image_size)]
+    tf = []
+    if augment and color_aug == 'pole-recolor':
+        # Runs on the raw RGB array, before PIL: recolours only the poles and
+        # leaves the floor, wall and lighting exactly as recorded.
+        from pole_recolor import RandomPoleRecolor
+        tf.append(RandomPoleRecolor())
+    tf += [transforms.ToPILImage(), transforms.Resize(image_size)]
     if augment:
         # Small shifts / zoom / roll: the camera's mounting angle differs between
         # sessions (measured: ~10-30 px of tilt and a little roll), and this also
         # fights overfitting to the exact framing of the training trials.
         # Symmetric, so it doesn't interfere with the left-right mirroring.
         tf.append(transforms.RandomAffine(degrees=3, translate=(0.05, 0.08), scale=(0.95, 1.08)))
-        if color_aug == 'strong':
+        if color_aug == 'pole-recolor':
+            # Pole hue is already varied above; keep the mild course jitter.
+            tf.append(transforms.ColorJitter(brightness=0.3, contrast=0.3,
+                                             saturation=0.3, hue=0.05))
+        elif color_aug == 'strong':
             # Two of the four demo-day flights change the obstacle colour or the
             # lighting, and hue=0.05 only ever shows the model blue poles. Widening
             # the jitter and dropping colour entirely 20% of the time pushes the
@@ -153,6 +163,8 @@ class CrazyflieILDataset(Dataset):
         frame_stride: int = 1,
         trim_preroll: bool = False,
         trim_idle: bool = True,
+        drop_hover: bool = False,
+        drop_yaw: bool = False,
         crop_top: Optional[int] = None,
         stats: Optional[Dict] = None,
         action_set: Optional[List[List[float]]] = None,
@@ -173,6 +185,17 @@ class CrazyflieILDataset(Dataset):
                        the start of a trial, before the first forward command.
             trim_idle: Drop the zero-action frames before the first and after
                        the last command of each trial
+            drop_hover: Drop EVERY all-zero (hover) frame, not just the leading
+                       and trailing ones, so hover is not a class at all.
+                       fly_policy.py masks hover to -inf, so probability spent
+                       on it is wasted at exactly the moments the policy is
+                       least sure. Dropping it forces the model to commit to
+                       commands the drone can actually fly.
+            drop_yaw: Drop every frame whose command has a nonzero vertical or
+                       yaw-rate component. fly_policy.py refuses any checkpoint
+                       whose action set is not purely horizontal, so even a
+                       handful of such frames in the split adds classes that
+                       make the checkpoint unflyable.
             crop_top: Rows removed from the top of the raw 480-row frame.
                    None = the largest crop any of these trials was recorded with.
             stats: `get_stats()` of the training set. Pass it to validation/test
@@ -194,6 +217,8 @@ class CrazyflieILDataset(Dataset):
         self.frame_stride = max(1, int(frame_stride))
         self.trim_preroll = trim_preroll
         self.trim_idle = trim_idle
+        self.drop_hover = drop_hover
+        self.drop_yaw = drop_yaw
         if stats is not None:
             if crop_top is not None and crop_top != stats['crop_top']:
                 raise ValueError(f"crop_top={crop_top} differs from the training crop {stats['crop_top']}")
@@ -229,7 +254,9 @@ class CrazyflieILDataset(Dataset):
 
         if verbose:
             print(f"Dataset: {len(self.trials)} trials {[t['trial_number'] for t in self.trials]}, "
-                  f"{len(self.samples)} samples ({self.n_trimmed} idle frames trimmed), "
+                  f"{len(self.samples)} samples ({self.n_trimmed} idle frames trimmed"
+                  f"{f', {self.n_hover_dropped} hover frames dropped' if self.drop_hover else ''}"
+                  f"{f', {self.n_yaw_dropped} vz/yaw frames dropped' if self.drop_yaw else ''}), "
                   f"images {self.image_size} after a {crop_top}-row crop, augment={augment}")
 
     # ------------------------------------------------------------------ loading
@@ -244,12 +271,21 @@ class CrazyflieILDataset(Dataset):
             raise ValueError(f"No trials found in {self.data_dir} (trial_numbers={trial_numbers})")
 
         self.n_trimmed = 0
+        self.n_hover_dropped = 0
+        self.n_yaw_dropped = 0
         for trial_dir in trial_dirs:
             trial = self._load_single_trial(trial_dir)
             if trial is None:
                 continue
             self.trials.append(trial)
             for i in range(trial['start'], trial['end']):
+                action = trial['data_log'][i]['action']
+                if self.drop_hover and not any(action):
+                    self.n_hover_dropped += 1
+                    continue
+                if self.drop_yaw and any(action[2:]):
+                    self.n_yaw_dropped += 1
+                    continue
                 self.samples.append((len(self.trials) - 1, i))
 
     def _load_single_trial(self, trial_dir: Path) -> Optional[Dict]:
@@ -431,6 +467,8 @@ def create_dataloaders(
     label_shift: int = 0,
     frame_stride: int = 1,
     trim_preroll: bool = False,
+    drop_hover: bool = False,
+    drop_yaw: bool = False,
     crop_top: Optional[int] = None,
 ) -> Tuple[DataLoader, DataLoader]:
     """
@@ -452,7 +490,8 @@ def create_dataloaders(
     common = dict(data_dir=data_dir, image_size=image_size, normalize_states=normalize_states,
                   normalize_actions=normalize_actions, trim_idle=trim_idle,
                   trim_preroll=trim_preroll, merge_sideways=merge_sideways,
-                  frame_stride=frame_stride, crop_top=crop_top)
+                  frame_stride=frame_stride, drop_hover=drop_hover, drop_yaw=drop_yaw,
+                  crop_top=crop_top)
     # Action set from every trial in both splits, so validation can't contain
     # an action the classifier has no output for.
     all_actions = [CrazyflieILDataset(trial_numbers=trials, verbose=False, **common).all_actions()
