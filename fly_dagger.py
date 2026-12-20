@@ -335,8 +335,18 @@ def fly(camera, policy, override, recorder, args):
             try:
                 time.sleep(1.0)
                 commander.take_off(TAKEOFF_HEIGHT, velocity=VELOCITY)
-                print("Hovering 3 s to stabilise...", flush=True)
-                time.sleep(3.0)
+                # The receiver's auto-gain is still converging for the first
+                # seconds after the camera sees the course: mean frame brightness
+                # rises by about 10 (sometimes 20) between the first and last ten
+                # frames of almost every recorded flight. Those opening frames are
+                # therefore darker than anything in the training set, and they are
+                # exactly the frames that decide the poles nearest the start.
+                # Hovering longer lets the gain settle before the policy acts.
+                # Note this does nothing for the policy itself: with
+                # frame_offsets=(0,) it has no memory and builds no understanding
+                # of the course while it waits.
+                print(f"Hovering {args.settle:g} s to stabilise...", flush=True)
+                time.sleep(args.settle)
                 origin = current_x
                 if origin is None or not isfinite(origin[1]) or time.monotonic() - origin[0] > 0.5:
                     raise RuntimeError("No fresh forward position after takeoff")
@@ -407,12 +417,25 @@ def main():
     parser.add_argument("--group", type=int, help="Crazyflie radio channel")
     parser.add_argument("--min-forward", type=float)
     parser.add_argument("--max-forward", type=float)
+    parser.add_argument("--settle", type=float, default=3.0,
+                        help="Seconds to hover after takeoff before the policy "
+                             "starts flying (default 3). The receiver's auto-gain "
+                             "is still converging for the first seconds on the "
+                             "course, so the opening frames are darker than the "
+                             "training data -- and they are the frames that decide "
+                             "the poles nearest the start. A longer settle gives "
+                             "the camera time to adapt. It does NOT help the policy "
+                             "understand the course: with frame_offsets=(0,) it has "
+                             "no memory and learns nothing while hovering.")
     args = parser.parse_args()
 
     if not isfinite(args.seconds) or args.seconds <= 0:
         parser.error("--seconds must be finite and positive")
     if args.smooth < 1:
         parser.error("--smooth must be at least 1")
+    if not isfinite(args.settle) or not 0 <= args.settle <= 30:
+        parser.error("--settle must be between 0 and 30 seconds")
+
     if not isfinite(args.forward_penalty) or args.forward_penalty < 0:
         parser.error("--forward-penalty must be finite and not negative")
     if args.trial is not None and not 1 <= args.trial <= MAX_TRIAL:
@@ -446,6 +469,7 @@ def main():
                                   "seconds": args.seconds,
                                   "min_forward": args.min_forward,
                                   "max_forward": args.max_forward,
+                                  "settle": args.settle,
                                   "flew": args.fly})
 
     print("\n=== Controls ===")
