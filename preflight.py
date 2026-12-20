@@ -20,8 +20,22 @@ from pathlib import Path
 PASS, FAIL, WARN, SKIP = "PASS", "FAIL", "WARN", "SKIP"
 
 RECEIVER_SIZE = (640, 480)       # what the Skydroid receiver delivers
-SATURATION_FLOOR = 10.0   # below this the receiver is showing static, not a picture
-SATURATION_LOW = 25.0     # a real but washed-out picture; the course reads about 70
+# Thresholds measured, not guessed. Across 160 frames sampled from 40 trials in
+# il_dataset the lowest real saturation was 31.7 and the 1st percentile 33.1,
+# while the static the receiver showed on 19 December -- grey noise, no lock --
+# read 14.5. A floor of 10 passed that static as a mere warning, which is the
+# gap this closes. 22 sits clear of both: 1.5x above the static and 1.4x below
+# the dimmest real frame on record.
+#
+# Saturation, not brightness, is the discriminator. It is close to
+# scale-invariant: dimming a real frame to 8% of its brightness left saturation
+# at 91 while brightness fell to 10.5. So a genuinely dark course still reads as
+# a picture, and failing on brightness would block the reduced-lighting flights
+# the pilot deliberately practises. Brightness is reported, and warns, but never
+# fails on its own.
+SATURATION_FLOOR = 22.0   # below this the receiver is showing static, not a picture
+SATURATION_LOW = 35.0     # a real but washed-out picture; the course reads about 75
+BRIGHTNESS_LOW = 60.0     # recorded flights run 98-150; below this, check the lighting
 DATASET_CROP = 110               # every trial in il_dataset was recorded at this
 LATENCY_BUDGET_MS = 35.0         # of the 50 ms control period, leaving room for capture + radio
 BATTERY_GOOD = 3.8               # volts; a Crazyflie flies poorly below this
@@ -126,7 +140,17 @@ def check_camera(report, index):
                 f"The course reads about 70; recorded demos run 97-150 brightness.")
         if saturation < SATURATION_LOW:
             report.add(WARN, "Receiver is showing a picture",
-                       f"{detail}. Low for this course -- check the picture looks right.")
+                       f"{detail}. Low for this course -- the dimmest frame in "
+                       f"il_dataset reads 32 and the median 75, so check the picture "
+                       f"looks right before flying.")
+        elif brightness < BRIGHTNESS_LOW:
+            report.add(WARN, "Receiver is showing a picture",
+                       f"{detail}. The picture is real -- saturation is well above the "
+                       f"static floor -- but dark: recorded flights run 98-150. Fine for "
+                       f"a reduced-lighting run, worth a look otherwise. Note the "
+                       f"receiver's auto-gain keeps brightening for several seconds "
+                       f"after it first sees the course, so give it time or pass "
+                       f"--settle to fly_dagger.py.")
         elif float(np.mean([f.std() for f in frames])) < 5.0:
             report.add(WARN, "Receiver is showing a picture",
                        f"{detail}, but nearly uniform -- lens cap on?")
